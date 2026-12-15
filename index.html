@@ -81,12 +81,19 @@
       </div>
       <noscript><p class="error-banner">Chordroom needs JavaScript to play and edit your chords.</p></noscript>
       <p id="startup-notice" class="error-banner" role="status">Loading music controls... If this message stays visible, the app scripts have not finished loading. Play is unavailable until they load.</p>
-      <details class="install-guide">
+      <details id="install-help" class="install-guide">
         <summary>Use Chordroom on your iPhone</summary>
         <p>Open this site's HTTPS link in Safari, tap Share, then Add to Home Screen and Add. If offered, leave Open as Web App on. Launch the new Chordroom icon while online and wait for "Ready for offline use" below before going offline.</p>
         <p>Keep the app open and your screen unlocked while playing. Tap Play to enable audio. Songs stay on this device; use Save file for a backup in Files, and Open to import a song from your PC. There is no automatic device sync.</p>
       </details>
       <p id="offline-status" class="offline-status" role="status">Offline installation has not been checked.</p>
+      <details id="sound-help" class="install-guide">
+        <summary>No sound? Test audio</summary>
+        <p>Stop the song and play a short piano chord at 65% app volume, independent of your song's mutes and levels. Your saved music will not change.</p>
+        <button id="test-sound" class="button primary">Stop and test sound</button>
+        <p id="sound-test-status" role="status">Audio update 2. Tap the button to test your speaker output.</p>
+        <p>If it is still silent, turn up media volume while testing. In iPhone Control Center, check the audio output and select iPhone instead of an unused Bluetooth or AirPlay device. Older browsers may also require Silent Mode off. Keep the screen unlocked. The app cannot detect your phone's mute switch, output route or speaker volume.</p>
+      </details>
 
       <div class="workspace">
         <aside class="sidebar">

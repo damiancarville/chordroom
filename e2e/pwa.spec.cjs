@@ -78,6 +78,9 @@ test("installed app opens at the repository path, saves and plays offline with v
   await page.locator("#play-button").click();
   await expect(page.locator("#session-elapsed")).toHaveText("0:01", { timeout: 5000 });
   await page.locator("#stop-button").click();
+  await page.locator("#sound-help summary").click();
+  await page.locator("#test-sound").click();
+  await expect(page.locator("#sound-test-status")).toContainText("Engine: running.");
   const download = page.waitForEvent("download");
   await page.locator("#export-button").click();
   const file = await download;
@@ -138,8 +141,8 @@ test("a failed offline update is reported and leaves the working version intact"
 test("phone layout provides readable inputs and touch-sized drum steps without page overflow", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await openReady(page);
-  await page.locator(".install-guide summary").click();
-  await expect(page.locator(".install-guide")).toContainText("Add to Home Screen");
+  await page.locator("#install-help summary").click();
+  await expect(page.locator("#install-help")).toContainText("Add to Home Screen");
   for (const selector of ["#tap-tempo", "#play-button", "#stop-button", ".drum-step", "#meter-select", "#melody-bar"]) {
     const box = await page.locator(selector).first().boundingBox();
     expect(box.height, selector).toBeGreaterThanOrEqual(44);

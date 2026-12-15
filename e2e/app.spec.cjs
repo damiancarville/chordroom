@@ -583,6 +583,93 @@ test("tempo changes live, pause holds position, and structural edits stop playba
   await expect(page.locator("#error-banner")).toBeHidden();
 });
 
+test("music playback mode is requested within the tap before opening audio, including sound tests", async ({ page }) => {
+  await page.addInitScript(() => {
+    const events = [];
+    window.audioModeEvents = events;
+    let mode = "auto";
+    Object.defineProperty(navigator, "audioSession", {
+      configurable: true,
+      value: {
+        get type() { return mode; },
+        set type(value) {
+          events.push({ action: "mode", value, userTap: navigator.userActivation.isActive });
+          mode = value;
+        },
+      },
+    });
+    const NativeContext = window.AudioContext;
+    window.AudioContext = class extends NativeContext {
+      constructor(...args) {
+        events.push({ action: "context", mode });
+        super(...args);
+      }
+    };
+  });
+  await page.reload();
+  await page.locator("#play-button").click();
+  await expect(page.locator("#playback-state")).toHaveText("NOW PLAYING");
+  expect(await page.evaluate(() => window.audioModeEvents.slice(0, 2))).toEqual([
+    { action: "mode", value: "playback", userTap: true },
+    { action: "context", mode: "playback" },
+  ]);
+  await page.locator("#play-button").click();
+  await page.evaluate(() => {
+    navigator.audioSession.type = "auto";
+    window.audioModeEvents.length = 0;
+  });
+  await page.locator("#play-button").click();
+  await expect(page.locator("#playback-state")).toHaveText("NOW PLAYING");
+  expect(await page.evaluate(() => window.audioModeEvents)).toEqual([
+    { action: "mode", value: "playback", userTap: true },
+  ]);
+  await page.locator("#stop-button").click();
+  const muted = Music.defaultSession();
+  muted.volume = 0;
+  Object.values(muted.progressions[0].band).forEach((part) => { part.enabled = false; });
+  await seed(page, muted);
+  const saved = await page.evaluate((key) => localStorage.getItem(key), libraryKey);
+  await page.evaluate(() => {
+    window.testNotes = [];
+    const addNote = ChordAudio.Transport.prototype.addNote;
+    ChordAudio.Transport.prototype.addNote = function (...args) {
+      window.testNotes.push({ instrument: args[1], volume: this.volume });
+      return addNote.apply(this, args);
+    };
+  });
+  await page.locator("#sound-help summary").click();
+  await page.locator("#test-sound").click();
+  await expect(page.locator("#sound-test-status")).toContainText("Engine: running. Audio mode: playback.");
+  expect(await page.evaluate(() => window.audioModeEvents.slice(0, 2))).toEqual([
+    { action: "mode", value: "playback", userTap: true },
+    { action: "context", mode: "playback" },
+  ]);
+  const notes = await page.evaluate(() => window.testNotes);
+  expect(notes.length).toBeGreaterThan(0);
+  expect(notes.every((note) => note.instrument === "piano" && note.volume === 0.65)).toBe(true);
+  expect(await page.evaluate((key) => localStorage.getItem(key), libraryKey)).toBe(saved);
+  await expect(page.locator("#volume")).toHaveValue("0");
+  await expect(page.locator("#error-banner")).toBeHidden();
+});
+
+test("a rejected playback-mode request reports an error instead of pretending sound started", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "audioSession", {
+      configurable: true,
+      value: {
+        get type() { return "auto"; },
+        set type(value) { throw new Error("Audio session unavailable on this device"); },
+      },
+    });
+  });
+  await page.reload();
+  await page.locator("#sound-help summary").click();
+  await page.locator("#test-sound").click();
+  await expect(page.locator("#error-banner")).toContainText("Audio session unavailable");
+  await expect(page.locator("#sound-test-status")).toContainText("could not start");
+  await expect(page.locator("#playback-state")).toHaveText("READY WHEN YOU ARE");
+});
+
 test("keyboard shortcuts work without stealing space from text inputs", async ({ page }) => {
   await page.locator("h1").click();
   await page.keyboard.press("Space");

@@ -53,6 +53,26 @@ When an update is downloaded, the status message asks you to save your work and
 close all Chordroom tabs and the Home Screen app. Reopen to use the update.
 Updates do not reload a song in progress or delete saved songs.
 
+### If your iPhone is silent
+
+Open **No sound? Test audio**, then tap **Stop and test sound**. This sends a
+short piano chord at 65% app volume regardless of the song's muted parts or
+master level, without changing your saved settings. The status shows the audio
+engine state and playback mode; it cannot confirm audible speaker output.
+
+On browsers with the Audio Session API, Chordroom requests **playback** mode
+before creating or resuming audio in your tap handler. This declares music
+playback to iOS rather than leaving Web Audio in the browser's default mode;
+it may pause other media. Browsers without that API retain normal Web Audio.
+Errors starting audio appear in the app rather than being ignored.
+
+If the test is silent, raise media volume during the test and check Control
+Center's output selector for an unintended Bluetooth/AirPlay destination.
+Older browsers may require Silent Mode off. Do not delete the app or clear
+website data to troubleshoot; that could erase locally saved songs.
+After an update downloads, close every Chordroom tab and the installed app,
+then reopen. **Audio update 2** in the sound-help panel identifies this release.
+
 ## Make a progression
 
 1. Click any chord and choose one that fits **C major**. The letters underneath

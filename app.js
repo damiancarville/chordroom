@@ -591,6 +591,17 @@
     </button>`).join("");
 
   $("play-button").addEventListener("click", togglePlayback);
+  $("test-sound").addEventListener("click", async () => {
+    transport.stop();
+    $("sound-test-status").textContent = "Starting a piano sound test...";
+    const scheduled = await transport.preview(Music.chord(), "piano", 0.65);
+    if (!scheduled) {
+      $("sound-test-status").textContent = "The sound test was stopped or could not start. Check any error message above.";
+      return;
+    }
+    const audioSession = globalThis.navigator?.audioSession;
+    $("sound-test-status").textContent = `Piano test sent at 65% app volume. Engine: ${transport.context.state}. Audio mode: ${audioSession?.type ?? "browser default (Audio Session API unavailable)"}. Sample rate: ${transport.context.sampleRate} Hz. This reports the audio engine, not whether sound reached your speaker.`;
+  });
   $("enable-band").addEventListener("click", () => {
     edit(() => {
       const defaults = Music.defaultBand();

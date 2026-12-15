@@ -1,7 +1,7 @@
 "use strict";
 
 // Bump this version whenever a cached app asset changes.
-const VERSION = "v1";
+const VERSION = "v2";
 const CACHE_PREFIX = `chordroom:${self.registration.scope}:`;
 const CACHE_NAME = CACHE_PREFIX + VERSION;
 const ASSETS = [

@@ -218,6 +218,11 @@
     }
 
     async ready() {
+      const audioSession = globalThis.navigator?.audioSession;
+      if (audioSession && audioSession.type !== "playback") {
+        // Declare music playback before opening/resuming iOS audio, within the user's tap.
+        audioSession.type = "playback";
+      }
       if (!this.context) {
         this.context = this.contextFactory();
         const compressor = this.context.createDynamicsCompressor();
@@ -402,14 +407,16 @@
       const request = ++this.previewGeneration;
       try {
         await this.ready();
-        if (request !== this.previewGeneration) return;
+        if (request !== this.previewGeneration) return false;
         if (this.status !== "playing") this.stopVoices();
         this.setVolume(volume);
         Music.notes(chord, instrument).forEach((note, index) => {
           this.addNote(note, instrument, this.context.currentTime + 0.025 + index * (instrument === "guitar" ? 0.013 : 0.002), 1.7, 0.85);
         });
+        return true;
       } catch (error) {
         if (request === this.previewGeneration) this.onError(error);
+        return false;
       }
     }
 
