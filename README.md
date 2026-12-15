@@ -27,8 +27,31 @@ For a quick start: choose **Band** at the top, click **Add full band**, then
 place; **Stop** returns to the beginning. Your earlier songs keep their original
 sound until you enable extra parts.
 
-This is the computer/browser version. iPhone installation is deferred; there is
-no mobile package or cloud hosting to set up.
+## Use it on your iPhone
+
+The published site is **https://damiancarville.github.io/chordroom/**.
+
+1. Open that link in **Safari** while online.
+2. Tap **Share**, then **Add to Home Screen**, then **Add**. If Safari offers
+   **Open as Web App**, leave it on.
+3. Open the new **Chordroom** icon while still online. Wait for **Ready for
+   offline use** before disconnecting. Tap **Play session** to enable sound.
+
+Keep the app visible and your screen unlocked during playback. iOS can interrupt
+audio when you lock the phone or switch apps; uninterrupted background playback
+is not supported. This is a Home Screen web app, not an App Store download.
+
+The installed app can edit, play, save and open/export song files offline after
+its initial download. Browser-managed storage can be cleared or evicted, so keep
+file backups. Songs do not sync between the PC, Safari, the installed app, or
+different site addresses. To transfer an idea, use **Save file** on the PC, move
+the JSON file to your iPhone's **Files**, and use **Open** in Chordroom. Export
+important Safari songs before installing too; do not assume storage is shared.
+The public website contains the app, not your personal saved songs.
+
+When an update is downloaded, the status message asks you to save your work and
+close all Chordroom tabs and the Home Screen app. Reopen to use the update.
+Updates do not reload a song in progress or delete saved songs.
 
 ## Make a progression
 
@@ -197,6 +220,21 @@ The app uses plain HTML, CSS, and JavaScript. No build step is required.
 | `music.js` | Chord choices, starting progressions, voicings, drum patterns, melody notes, meter math, session and library validation |
 | `audio.js` | Instrument and percussion timbres, layered audio-clock scheduling |
 | `app.js` | Chord/band/melody/lyrics controls, local saves, file import/export, playback display |
+| `manifest.webmanifest`, `icons/` | Home Screen identity and icons |
+| `pwa.js`, `sw.js` | Offline status, installation and versioned app caching |
+
+### Publish updates
+
+GitHub Pages serves the `main` branch at the repository root over HTTPS.
+`.nojekyll` keeps the plain static files unchanged. No server, API, credentials,
+or personal song data is required in the repository.
+
+Whenever you change any asset listed in `sw.js`, increment its `VERSION` before
+publishing, so installed copies receive the complete updated app. The worker
+only caches the named app assets within this site's scope. A failed download
+keeps the previous offline version; it does not activate a partial update.
+To regenerate the PNG icons from the original SVG, run `npm run icons` with
+Microsoft Edge and the existing test dependencies installed.
 
 Add a starter in `Music.PRESETS` in `music.js`. Roots are chromatic pitch classes
 (`0 = C`, `7 = G`, `9 = A`), paired with a quality such as `"major"` or `"m7"`.
@@ -217,6 +255,12 @@ browser. Installing test dependencies is optional and is not needed to use the a
 npm install
 npm run test:browser
 ```
+
+The PWA tests start their own loopback server and check installation, offline
+reload/playback/file transfer, safe updates and phone-sized layouts under the
+same `/chordroom/` subpath used by Pages. These use Edge, not an iPhone simulator;
+physical iPhone Safari installation, speaker output and interruption behavior
+still need a device check.
 
 To test the same running HTTP address used by the preview:
 

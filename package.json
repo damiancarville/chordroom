@@ -6,8 +6,9 @@
   "scripts": {
     "start": "node tools/serve.cjs",
     "test": "node --test",
-    "check": "node --check music.js && node --check audio.js && node --check app.js && node --check tools/serve.cjs",
-    "test:browser": "playwright test"
+    "check": "node --check music.js && node --check audio.js && node --check app.js && node --check pwa.js && node --check sw.js && node --check tools/serve.cjs && node --check tools/generate-icons.cjs",
+    "test:browser": "playwright test",
+    "icons": "node tools/generate-icons.cjs"
   },
   "devDependencies": {
     "@playwright/test": "1.65.0"

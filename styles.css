@@ -132,6 +132,10 @@ h1 { margin-top: 9px; font-size: clamp(26px, 2.7vw, 36px); font-weight: 590; lin
 .part-level output { min-width: 31px; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .song-hint { font-size: 11px; line-height: 1.8; color: var(--muted); margin-top: 12px; }
 .song-hint.key-warning { color: #a14426; }
+.install-guide { margin-bottom: 8px; padding: 12px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.install-guide summary { cursor: pointer; font-weight: 600; min-height: 28px; }
+.install-guide p { margin-top: 10px; font-size: 13px; line-height: 1.7; }
+.offline-status { margin: 0 0 20px; font-size: 12px; color: var(--muted); line-height: 1.6; }
 .drum-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 20px; }
 .drum-heading h3 { font-size: 13px; font-weight: 650; }
 .drum-grid { overflow-x: auto; margin-top: 12px; padding-bottom: 5px; }
@@ -485,4 +489,20 @@ legend { font-size: 12px; font-weight: 600; margin-bottom: 10px; padding: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; }
+}
+@media (max-width: 650px) {
+  .app-shell { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); padding-top: env(safe-area-inset-top); padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  .transport { bottom: max(8px, env(safe-area-inset-bottom)); }
+  .drum-grid table { min-width: 880px; }
+  .drum-step { min-height: 44px; }
+  .drum-grid th:first-child { position: sticky; left: 0; background: var(--surface); z-index: 1; }
+  .band-part select, .large-select, #melody-bar, .melody-step select, .duration-select, #session-picker, input[type="text"], textarea { font-size: 16px; min-height: 44px; }
+  .settings-grid { grid-template-columns: 1fr; }
+  .setting + .setting { border-left: 0; padding-left: 0; }
+  .pattern-setting { display: block; }
+  .pattern-setting .setting-label { margin-bottom: 10px; }
+  .tap-button, .play-button, .stop-button, .instrument-switch button, .header-actions .button, .library-actions .button, .install-guide summary, .melody-bar-tools .button { min-height: 44px; }
+  .tap-button { font-size: 12px; padding: 10px; }
+  .stop-button { min-width: 44px; }
+  .duration-select { width: 100%; }
 }
