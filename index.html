@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f5f1">
+  <meta name="description" content="Build and loop a song with guitar, piano, bass, drums, melody and lyrics.">
+  <title>Chordroom - Your little music space</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23c95431'/%3E%3Cpath d='M18 29v10m9-22v30m10-25v20m9-14v9' stroke='white' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="music.js"></script>
+  <script defer src="audio.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7Z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="4"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 14 6-6 6 6"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 10 6 6 6-6"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-volume" viewBox="0 0 24 24"><path d="M11 4 5 9H2v6h3l6 5ZM15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol>
+    <symbol id="i-loop" viewBox="0 0 24 24"><path d="m17 2 4 4-4 4M21 6H7a4 4 0 0 0-4 4m4 12-4-4 4-4M3 18h14a4 4 0 0 0 4-4"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V3m-5 5 5-5 5 5M4 16v5h16v-5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 0 1 6 0c0 2-3 2-3 4m0 3h.01"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 4 4 9l5 5M4 9h10a6 6 0 0 1 0 12"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V3H3v13h5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></symbol>
+    <symbol id="i-piano" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m6-16v16"/><path d="M8 5v8m8-8v8" stroke-width="3"/></symbol>
+    <symbol id="i-guitar" viewBox="0 0 24 24"><path d="m13 11 7-7m-2-2 4 4M11 8c-2-1-4 0-4 2s-4 1-4 5a6 6 0 0 0 6 6c4 0 3-4 5-4s3-2 2-4Z"/><circle cx="9" cy="15" r="2"/><path d="m5 18 2 2"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5Z"/></symbol>
+    <symbol id="i-click" viewBox="0 0 24 24"><path d="m9 3-5 18h16L15 3ZM12 17l7-10M9 17h6"/></symbol>
+  </svg>
+
+  <div class="app-shell">
+    <header class="app-header">
+      <a class="brand" href="./index.html" aria-label="Chordroom home">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <span>chordroom<span class="brand-period">.</span></span>
+      </a>
+      <div class="header-actions">
+        <span id="save-status" class="save-status" role="status"><span class="status-dot"></span>Opening your session...</span>
+        <button id="import-button" class="button subtle" title="Open a saved session file"><svg class="icon"><use href="#i-upload"/></svg><span>Open</span></button>
+        <button id="export-button" class="button outlined"><svg class="icon"><use href="#i-download"/></svg><span>Save file</span></button>
+        <button id="help-button" class="icon-button help-button" aria-label="How to use Chordroom"><svg class="icon"><use href="#i-help"/></svg></button>
+        <input id="import-file" type="file" accept=".json,application/json" hidden>
+      </div>
+    </header>
+
+    <main>
+      <section class="intro">
+        <div>
+          <div class="eyebrow"><span class="tiny-line"></span> A LITTLE SPACE FOR YOUR NEXT IDEA</div>
+          <h1>Good things start with a few chords.</h1>
+          <p>Build your chords. Layer your band. Add a tune and some words.</p>
+          <nav class="song-navigation" aria-label="Song tools">
+            <a href="#chords-heading">Chords</a><a href="#band-heading">Band</a><a href="#melody-heading">Melody</a><a href="#lyrics-heading">Lyrics</a>
+          </nav>
+        </div>
+        <div class="intro-art" aria-hidden="true">
+          <span class="art-note note-one">C</span><span class="art-note note-two">G</span><span class="art-note note-three">Am</span>
+          <svg class="art-loop" viewBox="0 0 120 70"><path d="M12 44C-4 5 98-5 110 29c9 26-67 43-89 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 5"/><path d="m18 35 1 12 12-1" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+        </div>
+      </section>
+
+      <div id="error-banner" class="error-banner" role="alert" hidden>
+        <svg class="icon"><use href="#i-help"/></svg><span id="error-message"></span>
+        <button id="dismiss-error" class="icon-button" aria-label="Dismiss message"><svg class="icon"><use href="#i-close"/></svg></button>
+      </div>
+      <noscript><p class="error-banner">Chordroom needs JavaScript to play and edit your chords.</p></noscript>
+      <p id="startup-notice" class="error-banner" role="status">Loading music controls... If this message stays visible, the app scripts have not finished loading. Play is unavailable until they load.</p>
+
+      <div class="workspace">
+        <aside class="sidebar">
+          <section class="panel library-panel" aria-labelledby="library-heading">
+            <div class="section-label"><h2 id="library-heading">YOUR SAVED SESSIONS</h2></div>
+            <label class="sr-only" for="session-picker">Saved sessions</label>
+            <select id="session-picker"></select>
+            <div class="library-actions">
+              <button id="new-session" class="button outlined"><svg class="icon"><use href="#i-plus"/></svg>New session</button>
+              <button id="rename-session" class="button subtle">Rename</button>
+            </div>
+            <p class="library-hint">Changes save automatically in this browser. Save file keeps a separate backup.</p>
+          </section>
+          <section class="panel session-panel" aria-labelledby="session-heading">
+            <div class="section-label"><span class="step-number">01</span><h2 id="session-heading">YOUR SESSION</h2><span id="section-count" class="count-badge">1</span></div>
+            <p class="panel-caption">Progressions play from top to bottom.</p>
+            <ol id="progression-list" class="progression-list"></ol>
+            <button id="add-progression" class="button add-progression"><svg class="icon"><use href="#i-plus"/></svg>Add progression</button>
+            <div class="session-summary">
+              <div class="session-timer-row"><span>Session timer</span><strong id="session-elapsed" role="timer" aria-label="Elapsed playback time">0:00</strong></div>
+              <div class="session-estimate-row"><span>One pass, estimated</span><span id="session-duration">0:42</span></div>
+            </div>
+          </section>
+          <div class="side-tip">
+            <span class="tip-icon"><svg class="icon"><use href="#i-spark"/></svg></span>
+            <div><strong>No wrong turns.</strong><p>Try a minor chord. Slow it down. Sometimes the best ideas happen on repeat.</p></div>
+          </div>
+          <div class="local-note"><span class="status-dot"></span>No account. No uploads. Just music.</div>
+        </aside>
+
+        <div class="studio">
+          <section class="panel chord-panel" aria-labelledby="chords-heading">
+            <div class="section-label">
+              <span class="step-number">02</span><h2 id="chords-heading">YOUR CHORDS</h2>
+              <button id="undo-button" class="button subtle small push-right" title="Undo the last progression edit" disabled><svg class="icon"><use href="#i-undo"/></svg>Undo</button>
+            </div>
+            <div class="editor-heading">
+              <div class="name-field">
+                <input id="progression-name" aria-label="Progression name" maxlength="60" value="Sunday morning" spellcheck="false">
+                <span class="field-hint">Give your idea a name</span>
+              </div>
+              <div class="instrument-switch" role="group" aria-label="Instrument">
+                <button data-instrument="guitar" aria-pressed="true"><svg class="icon"><use href="#i-guitar"/></svg>Guitar</button>
+                <button data-instrument="piano" aria-pressed="false"><svg class="icon"><use href="#i-piano"/></svg>Piano</button>
+              </div>
+            </div>
+            <div class="key-guide">
+              <div class="key-guide-heading"><span class="key-badge">Key: C major</span><button id="key-help" class="button subtle small">How do these chords fit?</button></div>
+              <p>Chords that fit: <strong>C &middot; Dm &middot; Em &middot; F &middot; G &middot; Am &middot; Bdim</strong></p>
+              <p class="key-guide-caption">The small letters on each card show the notes inside that chord.</p>
+              <p id="key-warning" class="key-warning" hidden></p>
+            </div>
+            <div id="chord-grid" class="chord-grid"></div>
+            <button id="add-chord" class="add-chord"><svg class="icon"><use href="#i-plus"/></svg>Add a chord<span id="chord-count">4 / 32</span></button>
+            <div class="chord-guidance"><span>Click a chord to change it.</span><span id="bar-description">1 bar = 4 beats</span></div>
+            <div class="editor-footer">
+              <div class="repeat-control">
+                <svg class="icon"><use href="#i-loop"/></svg>
+                <label for="repeat-count">Play this progression</label>
+                <div class="stepper compact">
+                  <button id="repeat-down" aria-label="Play progression fewer times"><svg class="icon"><use href="#i-minus"/></svg></button>
+                  <input id="repeat-count" type="number" min="1" max="32" value="4" aria-label="Number of progression plays">
+                  <button id="repeat-up" aria-label="Play progression more times"><svg class="icon"><use href="#i-plus"/></svg></button>
+                </div>
+                <span>times</span>
+              </div>
+              <div class="progression-actions">
+                <button id="duplicate-progression" class="icon-button" aria-label="Duplicate progression" title="Duplicate progression"><svg class="icon"><use href="#i-copy"/></svg></button>
+                <button id="delete-progression" class="icon-button" aria-label="Delete progression" title="Delete progression"><svg class="icon"><use href="#i-trash"/></svg></button>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel feel-panel" aria-labelledby="feel-heading">
+            <div class="section-label"><span class="step-number">03</span><h2 id="feel-heading">FIND YOUR FEEL</h2><span class="panel-note push-right">Make a little room to experiment.</span></div>
+            <div class="settings-grid">
+              <div class="setting tempo-setting">
+                <div class="setting-label"><label for="tempo-number">Tempo</label><span>Whole session</span></div>
+                <div class="tempo-line">
+                  <div class="tempo-value"><input id="tempo-number" type="number" min="40" max="220" value="92" aria-describedby="tempo-unit"><span id="tempo-unit">BPM</span></div>
+                  <button id="tap-tempo" class="button tap-button" title="Tap at least twice to set the tempo">Tap tempo</button>
+                </div>
+                <input id="tempo-slider" class="range" type="range" min="40" max="220" value="92" aria-label="Tempo slider">
+                <div class="range-labels"><span>Slow &amp; spacious</span><span>Upbeat</span></div>
+                <p id="tempo-hint" class="setting-hint"></p>
+              </div>
+              <div class="setting meter-setting">
+                <div class="setting-label"><label for="meter-select">Time signature</label><span>Whole session</span></div>
+                <select id="meter-select" class="large-select"><option value="4/4">4/4 &nbsp; Straight ahead</option><option value="3/4">3/4 &nbsp; A little sway</option><option value="6/8">6/8 &nbsp; Rolling along</option></select>
+                <p id="meter-hint" class="setting-hint">4 quarter-note beats per bar</p>
+                <label class="toggle-label metronome-label"><input id="metronome" type="checkbox"><span class="switch"></span><svg class="icon"><use href="#i-click"/></svg>Metronome</label>
+              </div>
+              <div class="setting pattern-setting">
+                <div class="setting-label"><label for="pattern-select">Playing style</label><span>This progression</span></div>
+                <select id="pattern-select" class="large-select"><option value="hold">Let it ring</option><option value="pulse">Steady rhythm</option><option value="arpeggio">One note at a time</option></select>
+                <p id="pattern-hint" class="setting-hint">A fresh chord on every beat.</p>
+                <div id="pattern-art" class="pattern-art" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel song-panel" aria-labelledby="band-heading">
+            <div class="section-label"><span class="step-number">04</span><h2 id="band-heading">BUILD YOUR BAND</h2><button id="enable-band" class="button outlined small push-right">Add full band</button></div>
+            <p id="band-caption" class="panel-caption">These parts play together over this progression's chords. Each progression can have a different band.</p>
+            <div id="band-parts" class="band-parts"></div>
+            <div class="drum-heading"><h3 id="drum-heading">Shape your drum beat</h3><button id="drum-clear" class="button subtle small">Clear drum bar</button></div>
+            <p id="drum-grid-hint" class="song-hint"></p>
+            <div id="drum-grid" class="drum-grid" role="region" aria-labelledby="drum-heading" tabindex="0"></div>
+            <p class="song-hint">Bass follows your chord roots. Drums follow the time signature, not the chord notes. Part changes stop playback; press Play to hear the new mix.</p>
+            <p id="silent-warning" class="key-warning song-hint" role="status" hidden></p>
+          </section>
+
+          <section class="panel song-panel" aria-labelledby="melody-heading">
+            <div class="section-label"><span class="step-number">05</span><h2 id="melody-heading">ADD A MELODY</h2></div>
+            <p class="panel-caption">Pick one note or a rest for each count. Your phrase follows its chord's bars and repeats with the progression.</p>
+            <div class="melody-controls">
+              <label class="toggle-label"><input id="melody-enabled" type="checkbox"><span class="switch"></span>Play melody</label>
+              <label class="part-level" for="melody-volume"><span>Melody level</span><input id="melody-volume" class="range" type="range" min="0" max="100" value="70"><output id="melody-volume-value" for="melody-volume">70%</output></label>
+            </div>
+            <div class="melody-bar-tools">
+              <div><label for="melody-bar">Edit a bar</label><select id="melody-bar"></select></div>
+              <button id="melody-suggest" class="button outlined">Use chord tones</button>
+              <button id="melody-clear" class="button subtle">Clear bar</button>
+            </div>
+            <div id="melody-steps" class="melody-steps"></div>
+            <p id="melody-position" class="song-hint"></p>
+            <p class="song-hint">C4 is middle C; higher numbers sound higher. All choices stay in C major. Use chord tones for a starting idea, then change a few notes. Melody plays as a single piano voice, not singing.</p>
+          </section>
+
+          <section class="panel song-panel" aria-labelledby="lyrics-heading">
+            <div class="section-label"><span class="step-number">06</span><h2 id="lyrics-heading">WORDS FOR YOUR SONG</h2></div>
+            <label id="lyrics-label" class="lyrics-label" for="lyrics">Lyrics for this progression</label>
+            <textarea id="lyrics" rows="5" placeholder="Write a verse, a chorus, or a few words to try..." aria-describedby="lyrics-hint"></textarea>
+            <p id="lyrics-hint" class="song-hint">Write while listening. Words save with this progression but are not sung or recorded. Add a new progression for your next verse or chorus.</p>
+            <div id="live-lyrics" class="live-lyrics" hidden><strong id="live-lyrics-title"></strong><p id="playing-lyrics"></p></div>
+          </section>
+
+          <section class="starter-section" aria-labelledby="starters-heading">
+            <div class="starter-heading"><h2 id="starters-heading"><svg class="icon"><use href="#i-spark"/></svg>A little inspiration</h2><span>Add a starting point to your session</span></div>
+            <div id="preset-list" class="preset-list"></div>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <section class="transport" aria-label="Playback controls">
+      <div class="transport-main">
+        <button id="play-button" class="play-button" disabled><svg class="icon"><use href="#i-play"/></svg><span>Play session</span></button>
+        <button id="stop-button" class="icon-button stop-button" aria-label="Stop and return to the beginning" title="Stop and return to the beginning" disabled><svg class="icon"><use href="#i-stop"/></svg></button>
+        <div class="transport-divider"></div>
+        <div class="now-playing">
+          <div class="playback-eyebrow"><span id="playback-state">READY WHEN YOU ARE</span><span id="playback-time">0:00 / 0:42</span></div>
+          <div class="playback-detail"><strong id="playing-chord">Let's hear it.</strong><span id="playing-detail">Your next idea is one play away.</span></div>
+          <div id="playing-parts" class="playing-parts"></div>
+          <div id="beat-dots" class="beat-dots" aria-label="Beat indicator"></div>
+        </div>
+        <div class="transport-options">
+          <label class="toggle-label loop-label" title="Repeat the entire session after every progression has played its chosen number of times"><input id="continuous" type="checkbox"><span class="switch"></span><span>Loop session</span></label>
+          <div class="volume-control"><svg class="icon"><use href="#i-volume"/></svg><label class="sr-only" for="volume">Volume</label><input id="volume" class="range" type="range" min="0" max="100" value="65"><output id="volume-value" for="volume">65%</output></div>
+        </div>
+      </div>
+      <div class="session-progress" role="progressbar" aria-label="Session playback progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="session-progress-fill"></div></div>
+    </section>
+    <footer class="app-footer"><span><kbd>Space</kbd> to play or pause <span class="footer-dot">&middot;</span> <kbd>Esc</kbd> to stop</span><button id="footer-help">Quick guide</button><span>Made for playing around, not figuring out.</span></footer>
+  </div>
+
+  <dialog id="chord-dialog" class="chord-dialog" aria-labelledby="chord-dialog-title">
+    <div class="dialog-heading"><div><div class="eyebrow">ONE CHORD. A NEW POSSIBILITY.</div><h2 id="chord-dialog-title">Choose your chord</h2></div><button class="icon-button" data-close-dialog="chord-dialog" aria-label="Close chord picker"><svg class="icon"><use href="#i-close"/></svg></button></div>
+    <div class="chord-preview"><div><strong id="preview-chord-name">C</strong><span id="preview-chord-quality">Major</span><span id="preview-chord-notes">Notes: C + E + G</span></div><button id="audition-chord" class="button outlined"><svg class="icon"><use href="#i-volume"/></svg>Listen</button></div>
+    <fieldset><legend>Choose a chord that fits C major</legend><div id="root-picker" class="root-picker"></div></fieldset>
+    <details id="chord-colors" class="chord-colors"><summary>Try a richer sound, still in C major</summary><fieldset><legend>Choose a variation of this chord</legend><div id="quality-picker" class="quality-picker"></div></fieldset></details>
+    <p id="dialog-key-message" class="dialog-key-message">Every note in this chord belongs to C major.</p>
+    <p class="dialog-tip">Start with C, F and G. Am adds a softer mood. Bdim adds tension; you can leave it for later.</p>
+    <div class="dialog-footer"><button class="button outlined" data-close-dialog="chord-dialog">Cancel</button><button id="apply-chord" class="button primary">Add chord</button></div>
+  </dialog>
+
+  <dialog id="confirm-dialog" class="confirm-dialog" aria-labelledby="confirm-title">
+    <h2 id="confirm-title">Replace your session?</h2><p id="confirm-description"></p>
+    <div class="dialog-footer"><button class="button outlined" data-close-dialog="confirm-dialog">Cancel</button><button id="confirm-action" class="button primary">Continue</button></div>
+  </dialog>
+
+  <dialog id="session-dialog" class="session-dialog" aria-labelledby="session-dialog-title" aria-describedby="session-dialog-description">
+    <form id="session-form">
+      <h2 id="session-dialog-title">Start a new session</h2>
+      <p id="session-dialog-description"></p>
+      <label for="session-name">Session name</label>
+      <input id="session-name" type="text" maxlength="60" required autocomplete="off" placeholder="Evening idea">
+      <p id="session-form-error" class="key-warning" role="alert" hidden></p>
+      <div class="dialog-footer">
+        <button type="button" class="button outlined" data-close-dialog="session-dialog">Cancel</button>
+        <button id="save-session-name" type="submit" class="button primary">Create session</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="help-dialog" class="help-dialog" aria-labelledby="help-title">
+    <div class="dialog-heading"><div><div class="eyebrow">LESS SETUP. MORE PLAY.</div><h2 id="help-title">Make yourself at home.</h2></div><button class="icon-button" data-close-dialog="help-dialog" aria-label="Close help"><svg class="icon"><use href="#i-close"/></svg></button></div>
+    <div class="help-key">
+      <strong>A key is a family. A chord is a few notes together.</strong>
+      <p>The <strong>key of C major</strong> uses C, D, E, F, G, A and B. A <strong>C chord</strong> uses just C, E and G, played together.</p>
+      <p>The basic chords in this key are <strong>C, Dm, Em, F, G, Am and Bdim</strong>. The picker keeps your new chords in this family.</p>
+      <p>Try <strong>C &rarr; F &rarr; G &rarr; C</strong> to hear C as home. <strong>C &rarr; G &rarr; Am &rarr; F</strong> also fits the same key. Not every chord is a C chord; they share the same pool of notes.</p>
+    </div>
+    <ol class="help-steps">
+      <li><span>01</span><div><strong>Build your progression.</strong><p>Click a card and choose a chord in C major. The letters underneath show its notes. Choose how many bars it lasts. The arrows move it left or right.</p></div></li>
+      <li><span>02</span><div><strong>Build your band.</strong><p>Choose guitar or piano for your main chords. In Build your band, add the other chord instrument, bass and drums. Turn each part on or off and adjust its level. Add full band turns all four on together.</p></div></li>
+      <li><span>03</span><div><strong>Set the pace. Press play.</strong><p>Adjust tempo as it plays. Each progression plays its chosen number of times before the next one starts. Turn on Loop session to keep the whole arrangement going.</p></div></li>
+      <li><span>04</span><div><strong>Add a tune and some words.</strong><p>In Add a melody, choose a bar and pick a note or rest for each count. Use chord tones gives you a starting phrase. Melody is a single piano line. Write lyrics for each progression while listening; text saves but is not sung.</p></div></li>
+    </ol>
+    <div class="help-note"><strong>A couple of good-to-knows</strong><p>In 6/8, the tempo counts two main beats per bar, each split into three. Changes to chords, instruments, repeats, or time signature stop playback so you can restart cleanly.</p><p><strong>New session</strong> starts another idea without replacing your music. Use <strong>Rename</strong> to name the whole session and <strong>Saved sessions</strong> to switch. Each session saves automatically in this browser on this device. Switching sessions stops playback and resets the timer.</p><p>Use <strong>Save file</strong> for a portable backup of the current session, then <strong>Open</strong> to add it back as a separate session. These are chord arrangements, not audio recordings. No microphone or internet needed.</p></div>
+    <div class="dialog-footer"><button class="button primary" data-close-dialog="help-dialog">Let's make music</button></div>
+  </dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>
