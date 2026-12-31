@@ -130,14 +130,104 @@ test("pause cancels scheduled notes; resume returns to the current count; stop r
   assert.deepEqual(h.transport.currentCursor, Music.firstCursor());
 });
 
+test("starting at a progression skips earlier audio and plays all remaining bars and repeats in every meter", async () => {
+  for (const meter of Object.keys(Music.METERS)) {
+    for (const start of [1, 2]) {
+      const session = Music.defaultSession();
+      session.tempo = 120;
+      session.meter = meter;
+      session.progressions = [0, 5, 7].map((root, index) => ({
+        ...Music.progression(), repeats: index === 1 ? 2 : 1,
+        chords: [{ ...Music.chord(root), bars: index === 1 ? 2 : 1 }],
+      }));
+      const h = harness(session);
+      const scheduled = [];
+      const schedule = h.transport.schedule;
+      h.transport.schedule = function (cursor, ...args) {
+        scheduled.push({ ...cursor });
+        return schedule.call(this, cursor, ...args);
+      };
+      await h.transport.play(session, start);
+      assert.equal(h.transport.getElapsedSeconds(), 0);
+      const expectedBars = session.progressions.slice(start).reduce((sum, item) => sum + Music.bars(item) * item.repeats, 0);
+      const duration = expectedBars * Music.barSeconds(session);
+      h.advance(duration + 0.2);
+      assert.deepEqual(scheduled[0], { ...Music.firstCursor(), progression: start });
+      assert.ok(scheduled.every((cursor) => cursor.progression >= start));
+      assert.equal(scheduled.length, expectedBars * Music.METERS[meter].steps);
+      assert.equal(scheduled.at(-1).progression, 2);
+      if (start === 1) assert.ok(scheduled.some((cursor) => cursor.progression === 1 && cursor.repeat === 1 && cursor.bar === 1));
+      assert.equal(h.transport.status, "finished");
+      assert.ok(Math.abs(h.transport.getElapsedSeconds() - duration) < 1e-8);
+      assert.equal(h.transport.voices.size, 0);
+      assert.deepEqual(h.errors, []);
+    }
+  }
+});
+
+test("a later start resumes its own count even when paused before the first sound, and Stop permits restarting at zero", async () => {
+  for (const beforePause of [0, 0.8]) {
+    const h = harness();
+    h.session.progressions.push(Music.progression());
+    await h.transport.play(h.session, 1);
+    h.advance(beforePause);
+    h.transport.pause();
+    const paused = { ...h.transport.currentCursor };
+    const elapsed = h.transport.getElapsedSeconds();
+    assert.equal(paused.progression, 1);
+    h.advance(2);
+    assert.equal(h.transport.getElapsedSeconds(), elapsed);
+    await h.transport.play(h.session);
+    h.advance(0.1);
+    assert.deepEqual(h.transport.currentCursor, paused);
+    h.transport.stop();
+    await h.transport.play(h.session);
+    h.advance(0.1);
+    assert.deepEqual(h.transport.currentCursor, Music.firstCursor());
+    h.transport.stop();
+    assert.deepEqual(h.errors, []);
+  }
+});
+
+test("looping after a later start returns to the whole song and still stops at the session boundary", async () => {
+  const h = harness();
+  h.session.tempo = 120;
+  h.session.continuous = true;
+  h.session.progressions = [0, 5, 7].map((root) => ({
+    ...Music.progression(), repeats: 1, chords: [Music.chord(root)],
+  }));
+  await h.transport.play(h.session, 2);
+  h.advance(2.2);
+  assert.equal(h.beats[0].progression, 2);
+  assert.equal(h.transport.currentCursor.progression, 0);
+  assert.equal(h.transport.currentCursor.cycle, 1);
+  h.transport.setContinuous(false);
+  h.advance(6.2);
+  assert.equal(h.transport.status, "finished");
+  assert.equal(h.beats.length, 16);
+  assert.ok(Math.abs(h.transport.getElapsedSeconds() - 8) < 1e-8);
+  assert.deepEqual(h.errors, []);
+});
+
+test("invalid progression starts report an error without scheduling audio", async () => {
+  for (const start of [-1, 0.5, 1]) {
+    const h = harness();
+    await h.transport.play(h.session, start);
+    assert.equal(h.transport.status, "stopped");
+    assert.match(h.errors[0].message, /existing progression/);
+    assert.equal(h.oscillators.length, 0);
+  }
+});
+
 test("Stop cancels a Play request that is still waiting for audio permission", async () => {
   const h = harness();
+  h.session.progressions.push(Music.progression());
   let resume;
   h.context.state = "suspended";
   h.context.resume = () => new Promise((resolve) => {
     resume = () => { h.context.state = "running"; resolve(); };
   });
-  const request = h.transport.play(h.session);
+  const request = h.transport.play(h.session, 1);
   assert.equal(h.transport.status, "loading");
   h.transport.stop();
   resume();
@@ -159,6 +249,42 @@ test("changing tempo during playback changes subsequent spacing without resettin
   assert.ok(Math.abs((h.beats[2].at - h.beats[1].at) - 0.5) < 0.025);
   assert.equal(h.beats[1].step, 1);
   assert.equal(h.beats[2].step, 2);
+  assert.deepEqual(h.errors, []);
+});
+
+test("a hung audio resume times out, ignores late completion, and permits a fresh Play", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = harness();
+  let release;
+  h.context.state = "suspended";
+  h.context.resume = () => new Promise((resolve) => { release = resolve; });
+  const pending = h.transport.play(h.session);
+  assert.equal(h.transport.status, "loading");
+  t.mock.timers.tick(8000);
+  await pending;
+  assert.equal(h.transport.status, "stopped");
+  assert.match(h.errors[0].message, /too long/);
+  h.context.state = "running";
+  release();
+  await Promise.resolve();
+  assert.equal(h.oscillators.length, 0);
+  await h.transport.play(h.session);
+  h.advance(0.1);
+  assert.equal(h.transport.status, "playing");
+  assert.ok(h.oscillators.length > 0);
+  h.transport.stop();
+});
+
+test("a cancelled sound test cannot schedule notes after an audio-start timeout", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = harness();
+  h.context.state = "suspended";
+  h.context.resume = () => new Promise(() => {});
+  const pending = h.transport.preview(Music.chord(), "piano", 0.65);
+  h.transport.stop();
+  t.mock.timers.tick(8000);
+  assert.equal(await pending, false);
+  assert.equal(h.oscillators.length, 0);
   assert.deepEqual(h.errors, []);
 });
 
@@ -360,6 +486,85 @@ test("custom drum subdivisions stay on the audio clock across bars, tempo change
     h.transport.schedule(Music.firstCursor(), 11, false);
     assert.deepEqual(hits, []);
   }
+});
+
+test("F-major playback schedules Bb melody notes and preserves borrowed notes rather than transposing", () => {
+  const h = harness();
+  const section = h.session.progressions[0];
+  section.key = "F";
+  section.band.chords.enabled = false;
+  section.melody.enabled = true;
+  section.chords = [Music.chord(10)];
+  section.chords[0].melody = [[70, 82, 71, null, null, null]];
+  h.transport.session = Music.validateSession(h.session);
+  const notes = [];
+  h.transport.addNote = (...args) => { notes.push(args); return {}; };
+  for (let step = 0; step < 4; step += 1) h.transport.schedule({ ...Music.firstCursor(), step }, step, false);
+  assert.deepEqual(notes.map(([midi]) => midi), [70, 82, 71]);
+  assert.ok(notes.every(([, instrument]) => instrument === "piano"));
+});
+
+test("phrase note edits take effect on the next loop without restarting or changing the current pass", async () => {
+  const h = harness();
+  const section = h.session.progressions[0];
+  section.chords = [Music.chord()];
+  section.chords[0].melody = [[60, null, null, 64, null, null]];
+  h.session.tempo = 120;
+  const phrase = Music.phraseSession(h.session, section.id, [`${section.chords[0].id}:0`], false, true);
+  const notes = [];
+  h.transport.addNote = (midi, instrument, time) => { notes.push({ midi, time }); return { stop() {} }; };
+  await h.transport.play(phrase);
+  h.advance(0.3);
+  const changed = structuredClone(phrase);
+  changed.progressions[0].chords[0].melody[0] = [70, null, null, 72, null, null];
+  h.transport.queueSession(changed);
+  h.advance(3.5);
+  assert.deepEqual(notes.map(({ midi }) => midi), [60, 64, 70, 72]);
+  assert.ok(Math.abs(notes[2].time - notes[0].time - 2) < 1e-8);
+  assert.equal(h.transport.status, "playing");
+  h.transport.stop();
+  assert.equal(h.transport.voices.size, 0);
+});
+
+test("recording count-in uses the same audio clock and ends after exactly one backing pass", async () => {
+  const h = harness();
+  h.session.tempo = 120;
+  h.session.progressions[0].chords = [Music.chord()];
+  h.session.progressions[0].repeats = 1;
+  let startsAt;
+  await h.transport.play(h.session, 0, { countIn: true, onStart: (time) => { startsAt = time; } });
+  assert.ok(Math.abs(startsAt - 2.06) < 1e-8);
+  h.advance(1.9);
+  assert.equal(h.beats.length, 0);
+  assert.equal(h.transport.getElapsedSeconds(), 0);
+  h.advance(2.3);
+  assert.equal(h.beats.length, 4);
+  assert.equal(h.transport.status, "finished");
+  assert.deepEqual(h.errors, []);
+});
+
+test("a late phrase edit replaces the next loop's notes already queued in lookahead", async () => {
+  const h = harness();
+  const section = h.session.progressions[0];
+  h.session.tempo = 120;
+  section.chords = [Music.chord()];
+  section.chords[0].melody = [[60, null, null, null, null, null]];
+  const phrase = Music.phraseSession(h.session, section.id, [`${section.chords[0].id}:0`], false, true);
+  const notes = [];
+  h.transport.addNote = (midi, instrument, time) => {
+    const voice = { midi, time, cancelled: false, stop() { this.cancelled = true; } };
+    notes.push(voice);
+    return voice;
+  };
+  await h.transport.play(phrase);
+  h.advance(1.98);
+  assert.equal(notes.length, 2);
+  const update = structuredClone(phrase);
+  update.progressions[0].chords[0].melody[0][0] = 72;
+  h.transport.queueSession(update);
+  h.advance(0.2);
+  assert.deepEqual(notes.filter((note) => !note.cancelled).map(({ midi }) => midi), [60, 72]);
+  assert.ok(Math.abs(notes.at(-1).time - 2.06) < 1e-8);
 });
 
 test("layered playback stops every instrument on pause, Stop and loop boundaries", async () => {

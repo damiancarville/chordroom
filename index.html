@@ -13,7 +13,9 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23c95431'/%3E%3Cpath d='M18 29v10m9-22v30m10-25v20m9-14v9' stroke='white' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
   <script defer src="music.js"></script>
+  <script defer src="session.js"></script>
   <script defer src="audio.js"></script>
+  <script defer src="vocals.js"></script>
   <script defer src="app.js"></script>
   <script defer src="pwa.js"></script>
 </head>
@@ -50,8 +52,8 @@
         <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
         <span>chordroom<span class="brand-period">.</span></span>
       </a>
+      <span id="save-status" class="save-status" role="status"><span class="status-dot"></span>Opening your session...</span>
       <div class="header-actions">
-        <span id="save-status" class="save-status" role="status"><span class="status-dot"></span>Opening your session...</span>
         <button id="import-button" class="button subtle" title="Open a saved session file"><svg class="icon"><use href="#i-upload"/></svg><span>Open</span></button>
         <button id="export-button" class="button outlined"><svg class="icon"><use href="#i-download"/></svg><span>Save file</span></button>
         <button id="help-button" class="icon-button help-button" aria-label="How to use Chordroom"><svg class="icon"><use href="#i-help"/></svg></button>
@@ -62,16 +64,9 @@
     <main>
       <section class="intro">
         <div>
-          <div class="eyebrow"><span class="tiny-line"></span> A LITTLE SPACE FOR YOUR NEXT IDEA</div>
-          <h1>Good things start with a few chords.</h1>
-          <p>Build your chords. Layer your band. Add a tune and some words.</p>
-          <nav class="song-navigation" aria-label="Song tools">
-            <a href="#chords-heading">Chords</a><a href="#band-heading">Band</a><a href="#melody-heading">Melody</a><a href="#lyrics-heading">Lyrics</a>
-          </nav>
-        </div>
-        <div class="intro-art" aria-hidden="true">
-          <span class="art-note note-one">C</span><span class="art-note note-two">G</span><span class="art-note note-three">Am</span>
-          <svg class="art-loop" viewBox="0 0 120 70"><path d="M12 44C-4 5 98-5 110 29c9 26-67 43-89 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 5"/><path d="m18 35 1 12 12-1" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+          <div class="eyebrow"><span class="tiny-line"></span> YOUR SONG WORKSPACE</div>
+          <h1 id="session-title">My first session</h1>
+          <p>One idea at a time. Chords, a band, a melody, your words.</p>
         </div>
       </section>
 
@@ -81,69 +76,66 @@
       </div>
       <noscript><p class="error-banner">Chordroom needs JavaScript to play and edit your chords.</p></noscript>
       <p id="startup-notice" class="error-banner" role="status">Loading music controls... If this message stays visible, the app scripts have not finished loading. Play is unavailable until they load.</p>
-      <details id="install-help" class="install-guide">
-        <summary>Use Chordroom on your iPhone</summary>
-        <p>Open this site's HTTPS link in Safari, tap Share, then Add to Home Screen and Add. If offered, leave Open as Web App on. Launch the new Chordroom icon while online and wait for "Ready for offline use" below before going offline.</p>
-        <p>Keep the app open and your screen unlocked while playing. Tap Play to enable audio. Songs stay on this device; use Save file for a backup in Files, and Open to import a song from your PC. There is no automatic device sync.</p>
-      </details>
-      <p id="offline-status" class="offline-status" role="status">Offline installation has not been checked.</p>
-      <details id="sound-help" class="install-guide">
-        <summary>No sound? Test audio</summary>
-        <p>Stop the song and play a short piano chord at 65% app volume, independent of your song's mutes and levels. Your saved music will not change.</p>
-        <button id="test-sound" class="button primary">Stop and test sound</button>
-        <p id="sound-test-status" role="status">Audio update 2. Tap the button to test your speaker output.</p>
-        <p>If it is still silent, turn up media volume while testing. In iPhone Control Center, check the audio output and select iPhone instead of an unused Bluetooth or AirPlay device. Older browsers may also require Silent Mode off. Keep the screen unlocked. The app cannot detect your phone's mute switch, output route or speaker volume.</p>
-      </details>
-
       <div class="workspace">
         <aside class="sidebar">
           <section class="panel library-panel" aria-labelledby="library-heading">
-            <div class="section-label"><h2 id="library-heading">YOUR SAVED SESSIONS</h2></div>
+            <div class="section-label"><h2 id="library-heading">YOUR SONGS</h2></div>
             <label class="sr-only" for="session-picker">Saved sessions</label>
             <select id="session-picker"></select>
             <div class="library-actions">
-              <button id="new-session" class="button outlined"><svg class="icon"><use href="#i-plus"/></svg>New session</button>
+              <button id="new-session" class="button outlined"><svg class="icon"><use href="#i-plus"/></svg>New song</button>
               <button id="rename-session" class="button subtle">Rename</button>
             </div>
-            <p class="library-hint">Changes save automatically in this browser. Save file keeps a separate backup.</p>
+            <p class="library-hint">Saved on this device. Save file keeps a backup.</p>
           </section>
-          <section class="panel session-panel" aria-labelledby="session-heading">
-            <div class="section-label"><span class="step-number">01</span><h2 id="session-heading">YOUR SESSION</h2><span id="section-count" class="count-badge">1</span></div>
-            <p class="panel-caption">Progressions play from top to bottom.</p>
+          <details id="arrangement" class="panel session-panel" open>
+            <summary class="section-label"><h2 id="session-heading">ARRANGE PROGRESSIONS</h2><span id="section-count" class="count-badge">1</span><span aria-hidden="true">+</span></summary>
+            <p class="panel-caption">Play starts at your selected progression, then continues in order.</p>
             <ol id="progression-list" class="progression-list"></ol>
             <button id="add-progression" class="button add-progression"><svg class="icon"><use href="#i-plus"/></svg>Add progression</button>
+            <button id="play-beginning" class="button outlined play-beginning"><svg class="icon"><use href="#i-play"/></svg>Play from beginning</button>
             <div class="session-summary">
               <div class="session-timer-row"><span>Session timer</span><strong id="session-elapsed" role="timer" aria-label="Elapsed playback time">0:00</strong></div>
               <div class="session-estimate-row"><span>One pass, estimated</span><span id="session-duration">0:42</span></div>
             </div>
-          </section>
-          <div class="side-tip">
-            <span class="tip-icon"><svg class="icon"><use href="#i-spark"/></svg></span>
-            <div><strong>No wrong turns.</strong><p>Try a minor chord. Slow it down. Sometimes the best ideas happen on repeat.</p></div>
-          </div>
+          </details>
           <div class="local-note"><span class="status-dot"></span>No account. No uploads. Just music.</div>
         </aside>
 
         <div class="studio">
-          <section class="panel chord-panel" aria-labelledby="chords-heading">
+          <section id="editor-context" class="panel editor-context" aria-label="Selected progression" tabindex="-1">
             <div class="section-label">
-              <span class="step-number">02</span><h2 id="chords-heading">YOUR CHORDS</h2>
+              <span class="eyebrow">EDITING PROGRESSION</span>
               <button id="undo-button" class="button subtle small push-right" title="Undo the last progression edit" disabled><svg class="icon"><use href="#i-undo"/></svg>Undo</button>
+              <button id="redo-button" class="button subtle small" title="Redo the last progression edit" disabled>Redo</button>
             </div>
             <div class="editor-heading">
               <div class="name-field">
                 <input id="progression-name" aria-label="Progression name" maxlength="60" value="Sunday morning" spellcheck="false">
-                <span class="field-hint">Give your idea a name</span>
+                <span class="field-hint">Name this verse, chorus, or idea</span>
               </div>
               <div class="instrument-switch" role="group" aria-label="Instrument">
                 <button data-instrument="guitar" aria-pressed="true"><svg class="icon"><use href="#i-guitar"/></svg>Guitar</button>
                 <button data-instrument="piano" aria-pressed="false"><svg class="icon"><use href="#i-piano"/></svg>Piano</button>
               </div>
             </div>
+            <div class="progression-key">
+              <label for="key-select">Progression key</label>
+              <select id="key-select" aria-describedby="key-change-hint"><option value="C">C major</option><option value="F">F major</option></select>
+              <span id="key-change-hint" class="sr-only">Changes the guide, not your existing chords or notes.</span>
+            </div>
+          </section>
+          <nav id="song-navigation" class="song-navigation" aria-label="Song tools">
+            <button data-view="music" aria-pressed="true" aria-controls="chords-panel band-panel timing-panel starters-panel">Music</button>
+            <button data-view="melody" aria-pressed="false" aria-controls="melody-panel">Melody</button>
+            <button data-view="words" aria-pressed="false" aria-controls="lyrics-panel notes-panel vocals-panel">Words</button>
+          </nav>
+          <p id="workspace-mode" class="song-hint" hidden>All tools are open. Choose Music, Melody or Words for a focused view.</p>
+          <section id="chords-panel" data-panel="music" class="panel chord-panel" aria-labelledby="chords-heading">
+            <div class="section-label"><h2 id="chords-heading">YOUR CHORDS</h2><span class="panel-note push-right">Choose a chord. Make it yours.</span></div>
             <div class="key-guide">
-              <div class="key-guide-heading"><span class="key-badge">Key: C major</span><button id="key-help" class="button subtle small">How do these chords fit?</button></div>
-              <p>Chords that fit: <strong>C &middot; Dm &middot; Em &middot; F &middot; G &middot; Am &middot; Bdim</strong></p>
-              <p class="key-guide-caption">The small letters on each card show the notes inside that chord.</p>
+              <div class="key-guide-heading"><span id="key-badge" class="key-badge">Key: C major</span><button id="key-help" class="button subtle small">How do these chords fit?</button></div>
+              <p>Chords that fit: <strong id="key-chords">C &middot; Dm &middot; Em &middot; F &middot; G &middot; Am &middot; Bdim</strong></p>
               <p id="key-warning" class="key-warning" hidden></p>
             </div>
             <div id="chord-grid" class="chord-grid"></div>
@@ -167,8 +159,9 @@
             </div>
           </section>
 
-          <section class="panel feel-panel" aria-labelledby="feel-heading">
-            <div class="section-label"><span class="step-number">03</span><h2 id="feel-heading">FIND YOUR FEEL</h2><span class="panel-note push-right">Make a little room to experiment.</span></div>
+          <details id="timing-panel" data-panel="music" class="panel feel-panel tool-disclosure">
+            <summary id="feel-heading">Tempo &amp; feel</summary>
+            <div class="disclosure-content">
             <div class="settings-grid">
               <div class="setting tempo-setting">
                 <div class="setting-label"><label for="tempo-number">Tempo</label><span>Whole session</span></div>
@@ -193,56 +186,161 @@
                 <div id="pattern-art" class="pattern-art" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
               </div>
             </div>
-          </section>
+            </div>
+          </details>
 
-          <section class="panel song-panel" aria-labelledby="band-heading">
-            <div class="section-label"><span class="step-number">04</span><h2 id="band-heading">BUILD YOUR BAND</h2><button id="enable-band" class="button outlined small push-right">Add full band</button></div>
-            <p id="band-caption" class="panel-caption">These parts play together over this progression's chords. Each progression can have a different band.</p>
+          <details id="band-panel" data-panel="music" class="panel song-panel tool-disclosure">
+            <summary id="band-heading">Band settings</summary>
+            <div class="disclosure-content">
+            <div class="section-label"><p id="band-caption" class="panel-caption">Accompaniment for this progression.</p><button id="enable-band" class="button outlined small push-right">Add full band</button></div>
             <div id="band-parts" class="band-parts"></div>
+            <details id="drum-options" class="inline-disclosure">
+            <summary>Edit drum beat</summary>
             <div class="drum-heading"><h3 id="drum-heading">Shape your drum beat</h3><button id="drum-clear" class="button subtle small">Clear drum bar</button></div>
             <p id="drum-grid-hint" class="song-hint"></p>
             <div id="drum-grid" class="drum-grid" role="region" aria-labelledby="drum-heading" tabindex="0"></div>
-            <p class="song-hint">Bass follows your chord roots. Drums follow the time signature, not the chord notes. Part changes stop playback; press Play to hear the new mix.</p>
+            </details>
             <p id="silent-warning" class="key-warning song-hint" role="status" hidden></p>
-          </section>
+            </div>
+          </details>
 
-          <section class="panel song-panel" aria-labelledby="melody-heading">
-            <div class="section-label"><span class="step-number">05</span><h2 id="melody-heading">ADD A MELODY</h2></div>
-            <p class="panel-caption">Pick one note or a rest for each count. Your phrase follows its chord's bars and repeats with the progression.</p>
+          <section id="melody-panel" data-panel="melody" class="panel song-panel" aria-labelledby="melody-heading">
+            <div class="section-label"><h2 id="melody-heading">YOUR MELODY</h2></div>
+            <p class="panel-caption">Tap a note to try sounds. Check bars to listen to a phrase.</p>
+            <p id="melody-key-warning" class="key-warning song-hint" role="status" hidden></p>
+            <div class="melody-bar-tools phrase-controls" role="group" aria-label="Listen to melody">
+              <button id="melody-listen" class="button primary">Listen to bar 1</button>
+              <button id="melody-stop" class="button outlined" disabled hidden>Stop phrase</button>
+              <label><input id="melody-loop" type="checkbox">Loop phrase</label>
+              <label><input id="melody-backing" type="checkbox">With band</label>
+            </div>
+            <p id="melody-listen-status" class="song-hint" role="status" hidden></p>
+            <div id="melody-sheet" class="melody-sheet" role="region" aria-label="Melody bars" tabindex="0"></div>
+            <p id="melody-position" class="song-hint"></p>
+            <details id="melody-edit-options" class="inline-disclosure">
+            <summary>Edit bars <span id="melody-selection"></span></summary>
+            <div class="melody-selection-tools">
+              <label><input id="melody-select-all" type="checkbox">Check all bars</label>
+              <button id="melody-select-none" class="button subtle">Uncheck all</button>
+            </div>
+            <div class="melody-bar-tools" role="group" aria-label="Actions for checked melody bars" aria-describedby="melody-action-hint">
+              <button id="melody-copy" class="button outlined">Copy bar</button>
+              <button id="melody-paste" class="button outlined" disabled>Paste notes</button>
+              <button id="melody-suggest" class="button outlined">Use chord tones</button>
+              <button id="melody-clear" class="button subtle">Clear notes</button>
+            </div>
+            <p id="melody-action-hint" class="song-hint"></p>
+            <p id="melody-clipboard" class="song-hint" role="status"></p>
+            </details>
+            <details id="melody-settings" class="inline-disclosure">
+            <summary>Melody settings &amp; help</summary>
             <div class="melody-controls">
-              <label class="toggle-label"><input id="melody-enabled" type="checkbox"><span class="switch"></span>Play melody</label>
+              <label class="toggle-label"><input id="melody-enabled" type="checkbox"><span class="switch"></span>Play melody in song</label>
               <label class="part-level" for="melody-volume"><span>Melody level</span><input id="melody-volume" class="range" type="range" min="0" max="100" value="70"><output id="melody-volume-value" for="melody-volume">70%</output></label>
             </div>
-            <div class="melody-bar-tools">
-              <div><label for="melody-bar">Edit a bar</label><select id="melody-bar"></select></div>
-              <button id="melody-suggest" class="button outlined">Use chord tones</button>
-              <button id="melody-clear" class="button subtle">Clear bar</button>
-            </div>
-            <div id="melody-steps" class="melody-steps"></div>
-            <p id="melody-position" class="song-hint"></p>
-            <p class="song-hint">C4 is middle C; higher numbers sound higher. All choices stay in C major. Use chord tones for a starting idea, then change a few notes. Melody plays as a single piano voice, not singing.</p>
+            <label class="toggle-label"><input id="melody-follow" type="checkbox">Follow playback</label>
+            <p class="song-hint">Listen previews checked bars without starting the song. Saved note changes are heard on the next loop. Check different bars and press Listen to change the phrase.</p>
+            <p class="song-hint">C4 is middle C; higher numbers sound higher. Melody is one piano note per count, not singing. Arrow keys move between notes; Enter opens the note picker. Follow playback scrolls only this sheet and switches off when you interact with it.</p>
+            </details>
           </section>
 
-          <section class="panel song-panel" aria-labelledby="lyrics-heading">
-            <div class="section-label"><span class="step-number">06</span><h2 id="lyrics-heading">WORDS FOR YOUR SONG</h2></div>
-            <label id="lyrics-label" class="lyrics-label" for="lyrics">Lyrics for this progression</label>
-            <textarea id="lyrics" rows="5" placeholder="Write a verse, a chorus, or a few words to try..." aria-describedby="lyrics-hint"></textarea>
-            <p id="lyrics-hint" class="song-hint">Write while listening. Words save with this progression but are not sung or recorded. Add a new progression for your next verse or chorus.</p>
+          <section id="lyrics-panel" data-panel="words" class="panel song-panel" aria-labelledby="lyrics-heading">
+            <div class="section-label"><h2 id="lyrics-heading">YOUR WORDS</h2></div>
+            <div class="lyric-tabs">
+            <div id="lyric-outline" class="lyric-outline" role="group" aria-label="Song lyric sections"></div>
+            <button id="lyric-add" class="button outlined" aria-label="Add lyric section">+ Section</button>
+            </div>
+            <div class="lyric-title-row">
+            <label class="sr-only" for="lyric-name">Section name</label>
+            <input id="lyric-name" class="writing-input" maxlength="60" placeholder="Verse 1, Chorus, Bridge...">
+            <details id="lyric-section-options" class="inline-disclosure">
+              <summary>Section options</summary>
+              <div class="melody-bar-tools">
+              <button id="lyric-copy" class="button outlined">Duplicate section</button>
+              <button id="lyric-up" class="button subtle">Move earlier</button>
+              <button id="lyric-down" class="button subtle">Move later</button>
+              <button id="lyric-delete" class="button subtle">Delete section</button>
+              </div>
+            </details>
+            </div>
+            <label id="lyrics-label" class="sr-only" for="lyrics">Lyrics for this section</label>
+            <textarea id="lyrics" rows="9" placeholder="Write a verse, a chorus, or a few words to try..." aria-describedby="lyrics-hint"></textarea>
+            <details id="lyric-backing-options" class="inline-disclosure">
+            <summary><span id="lyric-backing-summary">Backing: current progression</span> <span class="disclosure-action">Change</span></summary>
+            <fieldset class="lyric-links"><legend>Accompanying progressions</legend><div id="lyric-links"></div></fieldset>
+            <p id="lyrics-hint" class="song-hint">Link a backing or leave a draft unlinked. Different verses can share the same music; choose which words to read. Lyrics do not automatically advance on repeats.</p>
+            </details>
+            <p id="lyric-link-warning" class="song-hint" role="status"></p>
             <div id="live-lyrics" class="live-lyrics" hidden><strong id="live-lyrics-title"></strong><p id="playing-lyrics"></p></div>
           </section>
-
-          <section class="starter-section" aria-labelledby="starters-heading">
-            <div class="starter-heading"><h2 id="starters-heading"><svg class="icon"><use href="#i-spark"/></svg>A little inspiration</h2><span>Add a starting point to your session</span></div>
-            <div id="preset-list" class="preset-list"></div>
+          <section id="vocals-panel" data-panel="words" class="panel song-panel" aria-labelledby="vocals-heading">
+            <div class="section-label"><h2 id="vocals-heading">YOUR VOICE</h2></div>
+            <p id="vocal-backing" class="panel-caption"></p>
+            <div class="melody-bar-tools">
+              <button id="vocal-record" class="button primary">Record a vocal</button>
+              <button id="vocal-stop" class="button outlined" disabled hidden>Stop recording / listening</button>
+            </div>
+            <p id="vocal-status" class="song-hint" role="status" hidden></p>
+            <p id="vocal-unsaved" class="key-warning song-hint" role="status" hidden></p>
+            <div id="vocal-takes" class="vocal-takes"></div>
+            <details id="vocal-more" class="inline-disclosure" hidden>
+              <summary id="vocal-more-label">More takes</summary>
+              <label class="lyrics-label" for="vocal-take-picker">Choose a take</label>
+              <select id="vocal-take-picker" class="writing-input"></select>
+            </details>
+            <details id="vocal-settings" class="inline-disclosure">
+            <summary>Recording settings &amp; help</summary>
+            <div class="melody-bar-tools">
+              <label for="vocal-level">Voice level <input id="vocal-level" type="range" min="0" max="100" value="80"></label>
+              <label><input id="vocal-muted" type="checkbox">Mute voice</label>
+              <label for="vocal-offset">Timing adjustment (ms) <input id="vocal-offset" class="writing-input" type="number" min="-2000" max="2000" step="10" value="0"></label>
+            </div>
+            <button id="vocal-refresh" class="button subtle">Refresh takes</button>
+            <p class="song-hint">Record one pass after a one-bar count-in. Use headphones; only your microphone is recorded. Keep the app open and the phone unlocked. Microphone access starts only when you press Record.</p>
+            <p class="song-hint">Positive timing adjustment plays your voice later. These listening controls are temporary. Bluetooth and microphone latency vary; test alignment. Changed tempo, meter or chords require a new take for band playback. Download voice works independently.</p>
+            <p class="song-hint">Save file includes every take for this song in a portable backup. Audio takes more space than chords; keep backups outside the browser. Deleting browser data can erase recordings. Vocal takes are auditioned here, not automatically mixed into Play session.</p>
+            </details>
           </section>
+          <details id="notes-panel" data-panel="words" class="panel song-panel tool-disclosure">
+            <summary id="notes-heading">Song notes</summary>
+            <div class="disclosure-content">
+            <label class="lyrics-label" for="song-notes">Ideas, reminders and alternative lines</label>
+            <textarea id="song-notes" rows="8" placeholder="Try a quieter chorus. Another opening line..." aria-describedby="notes-hint"></textarea>
+            <p id="notes-hint" class="song-hint">Private notes for this whole song. Saved in backups, never shown as performance lyrics.</p>
+            </div>
+          </details>
+
+          <details id="starters-panel" data-panel="music" class="panel song-panel tool-disclosure">
+            <summary id="starters-heading">Starting points in C major</summary>
+            <div class="disclosure-content">
+            <div id="preset-list" class="preset-list"></div>
+            </div>
+          </details>
         </div>
       </div>
+      <section class="app-support" aria-label="Installation and sound help">
+        <p id="offline-status" class="offline-status" role="status">Offline installation has not been checked.</p>
+        <details id="install-help" class="install-guide">
+          <summary>Use Chordroom on your iPhone</summary>
+          <p>Open this site's HTTPS link in Safari, tap Share, then Add to Home Screen and Add. If offered, leave Open as Web App on. Launch the new Chordroom icon while online and wait for "Ready for offline use" above before going offline.</p>
+          <p>Keep the app open and your screen unlocked while playing. Tap Play to enable audio. Songs stay on this device; use Save file for a backup in Files, and Open to import a song from your PC. There is no automatic device sync.</p>
+        </details>
+        <details id="sound-help" class="install-guide">
+          <summary>No sound? Test audio</summary>
+          <p>Stop the song and play a short piano chord at 65% app volume, independent of your song's mutes and levels. Your saved music will not change.</p>
+          <button id="test-sound" class="button primary">Stop and test sound</button>
+          <p id="sound-test-status" role="status">Studio update 8. Tap the button to test your speaker output.</p>
+          <p>If it is still silent, turn up media volume while testing. In iPhone Control Center, check the audio output and select iPhone instead of an unused Bluetooth or AirPlay device. Older browsers may also require Silent Mode off. Keep the screen unlocked. The app cannot detect your phone's mute switch, output route or speaker volume.</p>
+        </details>
+      </section>
     </main>
 
     <section class="transport" aria-label="Playback controls">
+      <p id="mix-warning" class="mix-warning" role="status" hidden></p>
+      <p id="playback-target" class="playback-target"></p>
       <div class="transport-main">
         <button id="play-button" class="play-button" disabled><svg class="icon"><use href="#i-play"/></svg><span>Play session</span></button>
-        <button id="stop-button" class="icon-button stop-button" aria-label="Stop and return to the beginning" title="Stop and return to the beginning" disabled><svg class="icon"><use href="#i-stop"/></svg></button>
+        <button id="stop-button" class="icon-button stop-button" aria-label="Stop playback" title="Stop playback; next Play starts at the selected progression" disabled><svg class="icon"><use href="#i-stop"/></svg></button>
         <div class="transport-divider"></div>
         <div class="now-playing">
           <div class="playback-eyebrow"><span id="playback-state">READY WHEN YOU ARE</span><span id="playback-time">0:00 / 0:42</span></div>
@@ -251,6 +349,7 @@
           <div id="beat-dots" class="beat-dots" aria-label="Beat indicator"></div>
         </div>
         <div class="transport-options">
+          <button id="transport-tempo" class="button subtle small" aria-label="Edit tempo and time signature">92 BPM / 4/4</button>
           <label class="toggle-label loop-label" title="Repeat the entire session after every progression has played its chosen number of times"><input id="continuous" type="checkbox"><span class="switch"></span><span>Loop session</span></label>
           <div class="volume-control"><svg class="icon"><use href="#i-volume"/></svg><label class="sr-only" for="volume">Volume</label><input id="volume" class="range" type="range" min="0" max="100" value="65"><output id="volume-value" for="volume">65%</output></div>
         </div>
@@ -263,11 +362,23 @@
   <dialog id="chord-dialog" class="chord-dialog" aria-labelledby="chord-dialog-title">
     <div class="dialog-heading"><div><div class="eyebrow">ONE CHORD. A NEW POSSIBILITY.</div><h2 id="chord-dialog-title">Choose your chord</h2></div><button class="icon-button" data-close-dialog="chord-dialog" aria-label="Close chord picker"><svg class="icon"><use href="#i-close"/></svg></button></div>
     <div class="chord-preview"><div><strong id="preview-chord-name">C</strong><span id="preview-chord-quality">Major</span><span id="preview-chord-notes">Notes: C + E + G</span></div><button id="audition-chord" class="button outlined"><svg class="icon"><use href="#i-volume"/></svg>Listen</button></div>
-    <fieldset><legend>Choose a chord that fits C major</legend><div id="root-picker" class="root-picker"></div></fieldset>
-    <details id="chord-colors" class="chord-colors"><summary>Try a richer sound, still in C major</summary><fieldset><legend>Choose a variation of this chord</legend><div id="quality-picker" class="quality-picker"></div></fieldset></details>
+    <fieldset><legend id="chord-root-legend">Choose a chord that fits C major</legend><div id="root-picker" class="root-picker"></div></fieldset>
+    <details id="chord-colors" class="chord-colors"><summary id="chord-colors-summary">Try a richer sound, still in C major</summary><fieldset><legend>Choose a variation of this chord</legend><div id="quality-picker" class="quality-picker"></div></fieldset></details>
     <p id="dialog-key-message" class="dialog-key-message">Every note in this chord belongs to C major.</p>
-    <p class="dialog-tip">Start with C, F and G. Am adds a softer mood. Bdim adds tension; you can leave it for later.</p>
+    <p id="chord-picker-tip" class="dialog-tip">Start with C, F and G. Am adds a softer mood. Bdim adds tension; you can leave it for later.</p>
     <div class="dialog-footer"><button class="button outlined" data-close-dialog="chord-dialog">Cancel</button><button id="apply-chord" class="button primary">Add chord</button></div>
+  </dialog>
+
+  <dialog id="melody-note-dialog" aria-labelledby="melody-note-title" aria-describedby="melody-note-context">
+    <div class="dialog-heading">
+      <div><div class="eyebrow">CHOOSE A MELODY NOTE</div><h2 id="melody-note-title"></h2></div>
+      <button class="icon-button" data-close-dialog="melody-note-dialog" aria-label="Close melody note picker"><svg class="icon"><use href="#i-close"/></svg></button>
+    </div>
+    <p id="melody-note-context" class="song-hint"></p>
+    <div id="melody-note-options" class="melody-note-options" role="group" aria-label="C-major notes and rest"></div>
+    <label class="toggle-label"><input id="melody-audition-chord" type="checkbox">Hear with this chord</label>
+    <p id="melody-audition-status" class="song-hint" role="status">Tap notes to hear them. Nothing changes until you choose Use this note.</p>
+    <div class="dialog-footer"><button class="button outlined" data-close-dialog="melody-note-dialog">Cancel</button><button id="melody-note-apply" class="button primary">Use this note</button></div>
   </dialog>
 
   <dialog id="confirm-dialog" class="confirm-dialog" aria-labelledby="confirm-title">
@@ -296,15 +407,17 @@
       <p>The <strong>key of C major</strong> uses C, D, E, F, G, A and B. A <strong>C chord</strong> uses just C, E and G, played together.</p>
       <p>The basic chords in this key are <strong>C, Dm, Em, F, G, Am and Bdim</strong>. The picker keeps your new chords in this family.</p>
       <p>Try <strong>C &rarr; F &rarr; G &rarr; C</strong> to hear C as home. <strong>C &rarr; G &rarr; Am &rarr; F</strong> also fits the same key. Not every chord is a C chord; they share the same pool of notes.</p>
+      <p>Choose <strong>F major</strong> in Progression key for <strong>F, Gm, Am, Bb, C, Dm and Edim</strong>. Its notes are F, G, A, Bb, C, D and E; <strong>Bb means B-flat</strong>. Try F &rarr; Bb &rarr; C &rarr; F. Each progression can use its own key.</p>
+      <p>Switching keys changes the chord and melody choices, not music you have written. Notes and chords outside the new key are marked but preserved. New progressions inherit your selected key; the starting-point presets use C major.</p>
     </div>
     <ol class="help-steps">
-      <li><span>01</span><div><strong>Build your progression.</strong><p>Click a card and choose a chord in C major. The letters underneath show its notes. Choose how many bars it lasts. The arrows move it left or right.</p></div></li>
-      <li><span>02</span><div><strong>Build your band.</strong><p>Choose guitar or piano for your main chords. In Build your band, add the other chord instrument, bass and drums. Turn each part on or off and adjust its level. Add full band turns all four on together.</p></div></li>
-      <li><span>03</span><div><strong>Set the pace. Press play.</strong><p>Adjust tempo as it plays. Each progression plays its chosen number of times before the next one starts. Turn on Loop session to keep the whole arrangement going.</p></div></li>
-      <li><span>04</span><div><strong>Add a tune and some words.</strong><p>In Add a melody, choose a bar and pick a note or rest for each count. Use chord tones gives you a starting phrase. Melody is a single piano line. Write lyrics for each progression while listening; text saves but is not sung.</p></div></li>
+      <li><span>01</span><div><strong>Build your progression.</strong><p>Choose C major or F major in Progression key, then click a card to choose a matching chord. The letters underneath show its notes. Choose how many bars it lasts. The arrows move it left or right.</p></div></li>
+      <li><span>02</span><div><strong>Build your band.</strong><p>In Music, open Band settings to add piano or guitar, bass and drums. Add full band turns all four on together. Edit drum beat opens the optional beat grid.</p></div></li>
+      <li><span>03</span><div><strong>Set the pace. Press play.</strong><p>Open Tempo &amp; feel in Music, or tap the BPM next to Play, for tempo, meter and playing style. Play starts at the selected progression and continues in order. Play from beginning always starts the whole song. Pause/Resume holds your place.</p></div></li>
+      <li><span>04</span><div><strong>Try a tune and write your words.</strong><p>Tap a melody cell, then audition notes before choosing Use this note. Listen to one bar or checked bars, with an optional band and phrase loop. Saved note changes are heard on the next loop. Copy, paste and batch actions keep hidden counts intact. Lyrics has named sections that can share backing progressions; Notes keeps your rough ideas separate. Vocals records one pass of a progression after a count-in. Use headphones and keep the app open.</p></div></li>
     </ol>
-    <div class="help-note"><strong>A couple of good-to-knows</strong><p>In 6/8, the tempo counts two main beats per bar, each split into three. Changes to chords, instruments, repeats, or time signature stop playback so you can restart cleanly.</p><p><strong>New session</strong> starts another idea without replacing your music. Use <strong>Rename</strong> to name the whole session and <strong>Saved sessions</strong> to switch. Each session saves automatically in this browser on this device. Switching sessions stops playback and resets the timer.</p><p>Use <strong>Save file</strong> for a portable backup of the current session, then <strong>Open</strong> to add it back as a separate session. These are chord arrangements, not audio recordings. No microphone or internet needed.</p></div>
-    <div class="dialog-footer"><button class="button primary" data-close-dialog="help-dialog">Let's make music</button></div>
+    <div class="help-note"><strong>A couple of good-to-knows</strong><p>Music, Melody and Words are your three workspaces. In Melody, Edit bars contains copy, paste and chord tones; Melody settings contains levels and playback following. In Words, Section options manages lyrics; Backing / Change edits links. Record a vocal is below your words, with More takes for older recordings. Song notes opens a separate scratchpad. All tools below is an optional expanded view; selecting any workspace returns to the simpler layout.</p><p>Arrangement Undo preserves later words and song notes. Lyric-section and vocal deletion require confirmation and are not undone by arrangement Undo.</p><p>New song keeps existing songs. Everything stays in this browser on this device: publishing the app does not upload your songs.</p><p>Save file backs up the current song, lyric sections, notes and every vocal take, including those under More takes. Open adds it as a separate song. To move it to iPhone, put the backup in OneDrive or iCloud Drive, then use Open in the updated iPhone app and choose it through Files. This copies a song; it is not automatic sync.</p></div>
+    <div class="dialog-footer"><button id="show-all-tools" class="button subtle">All tools</button><button class="button primary" data-close-dialog="help-dialog">Let's make music</button></div>
   </dialog>
   <div id="toast" class="toast" role="status" hidden></div>
 </body>

@@ -22,20 +22,19 @@
     "6/8": { steps: 6, subdivision: 3, label: "6/8", hint: "2 dotted-quarter beats per bar", feel: "Two rolling groups of three." },
   };
   const LIMITS = { progressions: 20, chords: 32, repeats: 32, minTempo: 40, maxTempo: 220 };
-  const C_MAJOR_NOTES = [0, 2, 4, 5, 7, 9, 11];
+  const KEYS = {
+    C: { label: "C major", notes: [0, 2, 4, 5, 7, 9, 11] },
+    F: { label: "F major", notes: [5, 7, 9, 10, 0, 2, 4] },
+  };
+  const C_MAJOR_NOTES = KEYS.C.notes;
   const BASS_PATTERNS = { roots: "Root on each bar", pulse: "Steady roots", fifths: "Root and fifth" };
   const DRUM_PATTERNS = { steady: "Steady beat", soft: "Soft beat", driving: "Driving beat", custom: "My beat grid" };
   const DRUM_SOUNDS = { kick: "Kick", snare: "Snare", hat: "Hi-hat" };
   const DRUM_DIVISIONS = { "4/4": 4, "3/4": 4, "6/8": 2 };
   const MELODY_NOTES = Array.from({ length: 25 }, (_, index) => 60 + index)
-    .filter((midi) => C_MAJOR_NOTES.includes(midi % 12))
+    .filter((midi) => Object.values(KEYS).some((key) => key.notes.includes(midi % 12)))
     .map((midi) => ({ midi, label: `${ROOTS[midi % 12]}${Math.floor(midi / 12) - 1}` }));
-  const C_MAJOR_CHORDS = [
-    { root: 0, quality: "major" }, { root: 2, quality: "minor" },
-    { root: 4, quality: "minor" }, { root: 5, quality: "major" },
-    { root: 7, quality: "major" }, { root: 9, quality: "minor" },
-    { root: 11, quality: "dim" },
-  ];
+  const C_MAJOR_CHORDS = keyChords("C");
   const PRESETS = [
     { id: "easy", name: "Sunday morning", description: "C, F, G, C: an easy way to hear C as home.", tag: "START HERE", instrument: "guitar", pattern: "pulse", chords: [[0, "major"], [5, "major"], [7, "major"], [0, "major"]] },
     { id: "soft", name: "After hours", description: "A softer place to land.", tag: "DREAMY", instrument: "piano", pattern: "hold", chords: [[5, "maj7"], [9, "m7"], [0, "maj7"], [7, "major"]] },
@@ -69,7 +68,7 @@
 
   function progression(preset = PRESETS[0]) {
     return {
-      id: id(), name: preset.name, instrument: preset.instrument,
+      id: id(), name: preset.name, key: "C", instrument: preset.instrument,
       pattern: preset.pattern, repeats: 4,
       band: defaultBand(), melody: { enabled: false, volume: 0.7 }, lyrics: "",
       chords: preset.chords.map(([note, quality]) => chord(note, quality)),
@@ -78,7 +77,7 @@
 
   function defaultSession() {
     return {
-      version: 1, name: "My first session", tempo: 92, meter: "4/4", volume: 0.65,
+      version: 1, name: "My first session", notes: "", tempo: 92, meter: "4/4", volume: 0.65,
       metronome: false, continuous: false, progressions: [progression()],
     };
   }
@@ -92,7 +91,46 @@
   }
 
   function inCMajor(value) {
-    return QUALITIES[value.quality].intervals.every((interval) => C_MAJOR_NOTES.includes((value.root + interval) % 12));
+    return inKey(value, "C");
+  }
+
+  function inKey(value, key) {
+    return QUALITIES[value.quality].intervals.every((interval) => KEYS[key].notes.includes((value.root + interval) % 12));
+  }
+
+  function keyChords(key) {
+    const qualities = ["major", "minor", "minor", "major", "major", "minor", "dim"];
+    return KEYS[key].notes.map((root, index) => ({ root, quality: qualities[index] }));
+  }
+
+  function melodyNotes(key) {
+    return MELODY_NOTES.filter(({ midi }) => KEYS[key].notes.includes(midi % 12));
+  }
+
+  function phraseSession(input, progressionId, barKeys, backing = false, loop = false) {
+    const session = validateSession(input);
+    const section = session.progressions.find((item) => item.id === progressionId);
+    if (!section || !barKeys.length) throw new Error("Choose melody bars to listen to.");
+    const found = [];
+    section.chords = section.chords.flatMap((chord) => {
+      const melody = [];
+      for (let bar = 0; bar < chord.bars; bar += 1) {
+        const key = `${chord.id}:${bar}`;
+        if (barKeys.includes(key)) {
+          found.push(key);
+          melody.push(chord.melody[bar] ?? Array(6).fill(null));
+        }
+      }
+      return melody.length ? [{ ...chord, bars: melody.length, melody }] : [];
+    });
+    if (found.length !== barKeys.length) throw new Error("Some preview bars no longer exist. Check the bars again.");
+    section.repeats = 1;
+    section.melody.enabled = true;
+    if (!backing) Object.values(section.band).forEach((part) => { part.enabled = false; });
+    session.progressions = [section];
+    session.continuous = loop;
+    session.metronome = false;
+    return session;
   }
 
   function notes(value, instrument) {
@@ -239,13 +277,30 @@
       }));
       return drums;
     };
+    if (input.notes !== undefined && typeof input.notes !== "string") fail("Song notes must be plain text.");
+    let lyricSections;
+    if (input.lyricSections !== undefined) {
+      if (!Array.isArray(input.lyricSections) || input.lyricSections.length > 100) fail("Use up to 100 lyric sections.");
+      const sectionIds = new Set();
+      lyricSections = input.lyricSections.map((section) => {
+        if (!object(section) || typeof section.id !== "string" || !/^[a-zA-Z0-9_-]{1,80}$/.test(section.id) || sectionIds.has(section.id) ||
+            typeof section.name !== "string" || !section.name.trim() || section.name.length > 60 || typeof section.text !== "string" ||
+            !Array.isArray(section.progressionIds) || section.progressionIds.length > LIMITS.progressions ||
+            section.progressionIds.some((id) => typeof id !== "string" || !/^[a-zA-Z0-9_-]{1,80}$/.test(id)) ||
+            new Set(section.progressionIds).size !== section.progressionIds.length) fail("A lyric section has invalid names, words or progression links.");
+        sectionIds.add(section.id);
+        return { id: section.id, name: section.name.trim(), text: section.text, progressionIds: [...section.progressionIds] };
+      });
+    }
     return {
       version: 1, name: input.name?.trim() ?? "My first session",
+      notes: input.notes ?? "", ...(lyricSections === undefined ? {} : { lyricSections }),
       tempo: input.tempo, meter: input.meter, volume: input.volume,
       metronome: input.metronome, continuous: input.continuous,
       progressions: input.progressions.map((item) => {
         if (!object(item)) fail("A progression is missing its settings.");
         if (typeof item.name !== "string" || !item.name.trim() || item.name.length > 60) fail("Progression names must contain 1 to 60 characters.");
+        if (item.key !== undefined && (typeof item.key !== "string" || !Object.hasOwn(KEYS, item.key))) fail("Choose a supported progression key: C or F major.");
         if (!["guitar", "piano"].includes(item.instrument)) fail("Choose guitar or piano.");
         if (!["hold", "pulse", "arpeggio"].includes(item.pattern)) fail("The playing style is not supported.");
         if (!integer(item.repeats, 1, LIMITS.repeats)) fail("A progression must play between 1 and 32 times.");
@@ -254,7 +309,7 @@
         if (!object(band)) fail("The instrument layers are missing their settings.");
         if (item.lyrics !== undefined && typeof item.lyrics !== "string") fail("Lyrics must be plain text.");
         return {
-          id: checkId(item.id), name: item.name.trim(), instrument: item.instrument,
+          id: checkId(item.id), name: item.name.trim(), key: item.key ?? "C", instrument: item.instrument,
           pattern: item.pattern, repeats: item.repeats,
           band: {
             chords: part(band.chords, "Main chords"),
@@ -270,7 +325,7 @@
             const melody = itemChord.melody === undefined ? [] : itemChord.melody;
             if (!Array.isArray(melody) || melody.length > 8 || melody.some((bar) =>
               !Array.isArray(bar) || bar.length !== 6 || bar.some((note) => note !== null && !MELODY_NOTES.some(({ midi }) => midi === note)))) {
-              fail("A melody needs up to 8 bars of 6 counts, using C-major notes from C4 to C6 or rests.");
+              fail("A melody needs up to 8 bars of 6 counts, using notes from C or F major between C4 and C6, or rests.");
             }
             return {
               id: checkId(itemChord.id), root: itemChord.root, quality: itemChord.quality, bars: itemChord.bars,
@@ -299,10 +354,10 @@
   }
 
   return {
-    ROOTS, QUALITIES, METERS, LIMITS, C_MAJOR_NOTES, C_MAJOR_CHORDS, BASS_PATTERNS, DRUM_PATTERNS,
+    ROOTS, QUALITIES, METERS, LIMITS, KEYS, C_MAJOR_NOTES, C_MAJOR_CHORDS, BASS_PATTERNS, DRUM_PATTERNS,
     MELODY_NOTES, PRESETS, id, chord, progression, defaultBand, defaultSession, drumHits,
     DRUM_SOUNDS, DRUM_DIVISIONS, createDrumGrid,
-    chordName, chordTones, inCMajor, notes, stepSeconds, barSeconds, bars, sessionSeconds, firstCursor,
-    advanceCursor, position, validateSession, validateLibrary,
+    chordName, chordTones, inCMajor, inKey, keyChords, melodyNotes, notes, stepSeconds, barSeconds, bars, sessionSeconds, firstCursor,
+    advanceCursor, position, validateSession, validateLibrary, phraseSession,
   };
 });

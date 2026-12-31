@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node tools/serve.cjs",
     "test": "node --test",
-    "check": "node --check music.js && node --check audio.js && node --check app.js && node --check pwa.js && node --check sw.js && node --check tools/serve.cjs && node --check tools/generate-icons.cjs",
+    "check": "node --check music.js && node --check session.js && node --check audio.js && node --check vocals.js && node --check app.js && node --check pwa.js && node --check sw.js && node --check tools/serve.cjs && node --check tools/generate-icons.cjs",
     "test:browser": "playwright test",
     "icons": "node tools/generate-icons.cjs"
   },

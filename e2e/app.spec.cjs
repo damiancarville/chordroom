@@ -25,16 +25,307 @@ async function nameSession(page, name, create = false) {
   await expect(page.locator("#session-dialog")).toBeHidden();
 }
 
+function melodyNote(page, bar, count) {
+  return page.locator("[data-melody-bar]").nth(bar - 1).locator(`[data-melody-step="${count - 1}"]`);
+}
+
+async function setMelodyNote(page, bar, count, midi) {
+  await melodyNote(page, bar, count).click();
+  await page.locator(`#melody-note-options [data-melody-note="${midi}"]`).click();
+  await page.locator("#melody-note-apply").click();
+  await expect(page.locator("#melody-note-dialog")).toBeHidden();
+}
+
+async function checkMelodyBars(page, bars) {
+  const none = page.locator("#melody-select-none");
+  if (await none.isEnabled()) await none.click();
+  for (const bar of bars) await page.getByLabel(`Select melody bar ${bar}`, { exact: true }).check();
+}
+
+async function syntheticMicrophone(page) {
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const context = new AudioContext();
+      await context.resume();
+      const oscillator = context.createOscillator();
+      const output = context.createMediaStreamDestination();
+      oscillator.frequency.value = 220;
+      oscillator.connect(output);
+      oscillator.start();
+      return output.stream;
+    };
+  });
+}
+
 test.beforeEach(async ({ page }) => {
   pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
   await page.goto(appUrl);
   await expect(page.locator(".chord-card")).toHaveCount(4);
   await expect(page.locator("#startup-notice")).toBeHidden();
+  await page.locator("#help-button").click();
+  await page.getByRole("button", { name: "All tools", exact: true }).click();
 });
 
 test.afterEach(async () => {
   expect(pageErrors).toEqual([]);
+});
+
+test("focused phone workspace switches tools without interrupting playback or losing song context", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.evaluate(() => { sessionStorage.removeItem("chordroom.view"); sessionStorage.removeItem("chordroom.workspace"); });
+  await page.reload();
+  await expect(page.locator("#arrangement")).not.toHaveAttribute("open", "");
+  await expect(page.locator("#chords-panel")).toBeVisible();
+  await expect(page.locator("#band-parts")).toBeHidden();
+  await expect(page.locator("#save-status")).toBeVisible();
+  await page.locator("#band-panel > summary").click();
+  await expect(page.locator("#chords-panel")).toBeVisible();
+  await page.locator("#enable-band").click();
+  await page.locator("#play-button").click();
+  await expect(page.locator("#playback-state")).toHaveText("NOW PLAYING");
+  await page.getByRole("button", { name: "Words", exact: true }).click();
+  await expect(page.locator("#progression-name")).toHaveValue("Sunday morning");
+  await page.locator("#lyrics").fill("A song written on my phone");
+  await expect(page.locator("#playback-state")).toHaveText("NOW PLAYING");
+  await expect(page.locator("#playing-lyrics")).toHaveText("A song written on my phone");
+  await page.locator("#stop-button").click();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Words", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#lyrics")).toHaveValue("A song written on my phone");
+  await page.getByRole("button", { name: "Edit tempo and time signature", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Music", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#timing-panel")).toHaveAttribute("open", "");
+  await page.locator("#tempo-number").fill("120");
+  await page.locator("#tempo-number").press("Tab");
+  await expect(page.locator("#tempo-hint")).toContainText("0.50 seconds");
+  await expect(page.locator("#transport-tempo")).toHaveText("120 BPM / 4/4");
+  await page.getByRole("button", { name: "Melody", exact: true }).click();
+  await setMelodyNote(page, 1, 1, "72");
+  await page.getByRole("button", { name: "Music", exact: true }).click();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("focused-phone-workspace.png"), fullPage: true });
+});
+
+test("Undo and Redo preserve later tempo, volume, looping, metronome and lyrics in the UI and save", async ({ page }) => {
+  await page.getByLabel("Bars for chord 1", { exact: true }).selectOption("2");
+  await page.locator("#tempo-number").fill("137");
+  await page.locator("#tempo-number").press("Tab");
+  await page.locator("#volume").focus();
+  await page.locator("#volume").press("Home");
+  await expect(page.locator("#mix-warning")).toContainText("Master volume is at zero");
+  await page.locator("#volume").press("ArrowRight");
+  await expect(page.locator("#mix-warning")).toBeHidden();
+  await page.locator("#metronome").check();
+  await page.locator("#continuous").check();
+  await page.locator("#lyrics").fill("Keep these words");
+  await page.locator("#undo-button").click();
+  await expect(page.getByLabel("Bars for chord 1", { exact: true })).toHaveValue("1");
+  await expect(page.locator("#tempo-number")).toHaveValue("137");
+  await expect(page.locator("#volume")).toHaveValue("1");
+  await expect(page.locator("#metronome")).toBeChecked();
+  await expect(page.locator("#continuous")).toBeChecked();
+  await page.locator("#redo-button").click();
+  await expect(page.getByLabel("Bars for chord 1", { exact: true })).toHaveValue("2");
+  await page.reload();
+  await expect(page.locator("#tempo-number")).toHaveValue("137");
+  await expect(page.locator("#lyrics")).toHaveValue("Keep these words");
+  await expect(page.locator("#volume")).toHaveValue("1");
+});
+
+test("keyboard focus survives melody, mixer, duration and chord-reorder edits", async ({ page }) => {
+  const note = melodyNote(page, 1, 1);
+  await setMelodyNote(page, 1, 1, "72");
+  await expect(note).toBeFocused();
+  const bass = page.getByLabel("Bass level", { exact: true });
+  await bass.focus();
+  await bass.press("ArrowRight");
+  await bass.press("ArrowRight");
+  await expect(bass).toBeFocused();
+  await expect(bass).toHaveValue("72");
+  const duration = page.getByLabel("Bars for chord 1", { exact: true });
+  await duration.focus();
+  await duration.selectOption("2");
+  await expect(duration).toBeFocused();
+  const first = await page.locator(".chord-card").first().getAttribute("data-chord-id");
+  await page.getByRole("button", { name: "Move chord 1 right", exact: true }).click();
+  await expect(page.locator(`[data-chord-id="${first}"] [data-action="right"]`)).toBeFocused();
+});
+
+test("large exported sessions can be reopened after explicit read confirmation", async ({ page }, testInfo) => {
+  const song = Music.defaultSession();
+  song.progressions[0].lyrics = "A".repeat(1_010_000);
+  await seed(page, song);
+  const download = page.waitForEvent("download");
+  await page.locator("#export-button").click();
+  const filename = testInfo.outputPath("large-song.json");
+  await (await download).saveAs(filename);
+  await page.locator("#import-file").setInputFiles(filename);
+  await expect(page.locator("#confirm-title")).toHaveText("Read this large session file?");
+  await page.locator("#confirm-action").click();
+  await expect(page.locator("#confirm-title")).toHaveText("Open this session?");
+  await page.locator("#confirm-action").click();
+  await expect(page.locator("#session-picker option")).toHaveCount(2);
+  expect(await page.locator("#lyrics").inputValue()).toBe(song.progressions[0].lyrics);
+  await expect(page.locator("#error-banner")).toBeHidden();
+});
+
+test("audio startup timeout releases Play and a subsequent user tap can recover", async ({ page }) => {
+  await page.clock.install();
+  await page.evaluate(() => {
+    const NativeContext = globalThis.AudioContext;
+    globalThis.holdAudioStart = true;
+    globalThis.AudioContext = class extends NativeContext {
+      get state() { return globalThis.holdAudioStart ? "suspended" : super.state; }
+      resume() { return globalThis.holdAudioStart ? new Promise(() => {}) : super.resume(); }
+    };
+  });
+  await page.locator("#play-button").click();
+  await expect(page.locator("#play-button")).toBeDisabled();
+  await page.clock.fastForward(8001);
+  await expect(page.locator("#play-button")).toBeEnabled();
+  await expect(page.locator("#error-banner")).toContainText("Audio took too long to start");
+  await expect(page.locator("#playback-state")).toHaveText("READY WHEN YOU ARE");
+  await page.evaluate(() => { globalThis.holdAudioStart = false; });
+  await page.locator("#dismiss-error").click();
+  await page.locator("#play-button").click();
+  await expect(page.locator("#playback-state")).toHaveText("NOW PLAYING");
+  await page.locator("#stop-button").click();
+});
+
+test("every editing view fits narrow phones, tablets and desktops with visible save feedback", async ({ page }) => {
+  for (const width of [320, 375, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const view of ["Music", "Melody", "Words"]) {
+      await page.getByRole("button", { name: view, exact: true }).click();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${view} at ${width}px`).toBe(true);
+      await expect(page.locator("#save-status")).toBeInViewport();
+    }
+  }
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => { throw new DOMException("Storage is full", "QuotaExceededError"); };
+  });
+  await page.locator("#lyrics").fill("Keep my unsaved song");
+  await expect(page.locator("#save-status")).toHaveText("Not saved locally");
+  await expect(page.locator("#save-status")).toBeInViewport();
+  await expect(page.locator("#export-button")).toBeInViewport();
+});
+
+test("the focused workspace exposes three choices and puts notes and words ahead of advanced controls", async ({ page }, testInfo) => {
+  await page.evaluate(() => {
+    sessionStorage.removeItem("chordroom.workspace");
+    sessionStorage.setItem("chordroom.view", "all");
+  });
+  await page.reload();
+  await expect(page.locator("#song-navigation button")).toHaveText(["Music", "Melody", "Words"]);
+  await expect(page.locator('[data-view="music"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#band-parts")).toBeHidden();
+  await expect(page.locator("#tempo-number")).toBeHidden();
+  await expect(page.locator("#preset-list")).toBeHidden();
+  for (const width of [320, 375, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.getByRole("button", { name: "Melody", exact: true }).click();
+    await expect(page.locator("#melody-copy")).toBeHidden();
+    await expect(page.locator("#melody-volume")).toBeHidden();
+    await expect(page.locator("#melody-follow")).toBeHidden();
+    await expect(page.locator("#melody-stop")).toBeHidden();
+    await expect(page.locator("#melody-listen")).toHaveText("Listen to bar 1");
+    const sheet = await page.locator("#melody-sheet").boundingBox();
+    const panel = await page.locator("#melody-panel").boundingBox();
+    expect(sheet.y - panel.y).toBeLessThan(width < 400 ? 230 : 180);
+    await page.screenshot({ path: testInfo.outputPath(`simplified-melody-${width}.png`), fullPage: true });
+    await page.getByRole("button", { name: "Words", exact: true }).click();
+    await expect(page.locator("#lyrics")).toBeVisible();
+    expect((await page.locator("#lyrics").boundingBox()).height).toBeGreaterThanOrEqual(240);
+    await expect(page.locator("#lyric-copy")).toBeHidden();
+    await expect(page.locator("#lyric-links")).toBeHidden();
+    await expect(page.locator("#song-notes")).toBeHidden();
+    await expect(page.locator("#vocal-offset")).toBeHidden();
+    await expect(page.locator("#vocal-more")).toBeHidden();
+    await expect(page.locator("#vocal-record")).toHaveText("Record a vocal");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath(`simplified-words-${width}.png`), fullPage: true });
+  }
+  await page.locator("#lyric-name").fill("Verse 1");
+  await page.locator("#lyric-name").press("Tab");
+  await page.locator("#lyrics").fill("A simpler space to write");
+  await page.locator("#notes-panel > summary").focus();
+  await page.keyboard.press("Enter");
+  await page.locator("#song-notes").fill("Keep this idea");
+  await page.locator("#lyric-section-options > summary").click();
+  await page.locator("#lyric-copy").click();
+  await expect(page.locator("#lyric-outline button")).toHaveText(["Verse 1", "Verse 1 copy"]);
+  await page.locator("#lyric-backing-options > summary").click();
+  await expect(page.locator("#lyric-links input:checked")).toHaveCount(1);
+  await page.reload();
+  await expect(page.locator('[data-view="words"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#song-notes")).toHaveValue("Keep this idea");
+  await expect(page.locator("#song-notes")).toBeHidden();
+  await expect(page.locator("#lyrics")).toHaveValue("A simpler space to write");
+});
+
+test("phrase listening clearly names the selected bars without expanding editing controls", async ({ page }) => {
+  await page.getByRole("button", { name: "Melody", exact: true }).click();
+  await page.getByLabel("Select melody bar 1", { exact: true }).uncheck();
+  await page.getByLabel("Select melody bar 2", { exact: true }).check();
+  await page.getByLabel("Select melody bar 3", { exact: true }).check();
+  await expect(page.locator("#melody-listen")).toHaveText("Listen to bars 2-3");
+  await page.locator("#melody-listen").click();
+  await expect(page.locator("#playback-target")).toContainText("Melody preview / Sunday morning / bars 2-3");
+  await expect(page.locator("#melody-stop")).toBeVisible();
+  await expect(page.locator("#melody-copy")).toBeHidden();
+  await page.locator("#melody-stop").click();
+  await expect(page.locator("#melody-stop")).toBeHidden();
+  await expect(page.locator("#playback-target")).toHaveText("Song / from Sunday morning");
+  await page.locator("#melody-edit-options > summary").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#melody-suggest")).toBeVisible();
+  await page.locator("#melody-suggest").click();
+  await expect(melodyNote(page, 2, 1)).toHaveAttribute("data-midi", "65");
+});
+
+test("Words shows one vocal take at a time without dropping older takes from playback or backups", async ({ page }) => {
+  await page.getByRole("button", { name: "Words", exact: true }).click();
+  await page.evaluate(async (key) => {
+    const library = JSON.parse(localStorage.getItem(key));
+    const song = library.sessions.find((item) => item.id === library.activeId).session;
+    const section = song.progressions[0];
+    const buffer = { numberOfChannels: 1, length: 4410, sampleRate: 44100, getChannelData: () => new Float32Array(4410) };
+    const blob = ChordVocals.wav(buffer);
+    await new ChordVocals.TakeStore().putAll(["First idea", "Second idea"].map((name, index) => ({
+      id: `take-${index}`, sessionId: library.activeId, progressionId: section.id,
+      signature: ChordVocals.signature(song, section), duration: 0.1, offset: 0, name, blob,
+    })));
+  }, libraryKey);
+  const savedSong = await page.evaluate((key) => localStorage.getItem(key), libraryKey);
+  await page.locator("#vocal-settings > summary").click();
+  await page.locator("#vocal-refresh").click();
+  await expect(page.locator("#vocal-more")).toBeVisible();
+  await expect(page.locator("#vocal-takes article")).toHaveCount(1);
+  await expect(page.locator("#vocal-takes")).toContainText("Second idea");
+  await expect(page.locator('[data-take-action="download"]')).toBeHidden();
+  await expect(page.locator("#vocal-record")).toHaveText("Record again");
+  await page.locator("#vocal-more > summary").click();
+  await page.locator("#vocal-take-picker").focus();
+  await page.locator("#vocal-take-picker").selectOption("take-0");
+  await expect(page.locator("#vocal-takes")).toContainText("First idea");
+  await expect(page.locator("#vocal-take-picker")).toBeFocused();
+  await page.locator('[data-take-action="play"]').click();
+  await expect(page.locator("#vocal-status")).toContainText("Listening to voice");
+  await page.locator("#vocal-stop").click();
+  await page.locator("#vocal-takes summary").click();
+  const [voice] = await Promise.all([page.waitForEvent("download"), page.locator('[data-take-action="download"]').click()]);
+  expect((await fs.readFile(await voice.path())).subarray(0, 4).toString()).toBe("RIFF");
+  const [backup] = await Promise.all([page.waitForEvent("download"), page.locator("#export-button").click()]);
+  const exported = JSON.parse(await fs.readFile(await backup.path(), "utf8"));
+  expect(exported.takes.map((take) => take.name)).toEqual(["First idea", "Second idea"]);
+  expect(await page.evaluate((key) => localStorage.getItem(key), libraryKey)).toBe(savedSong);
+  await page.locator('[data-take-action="delete"]').click();
+  await page.locator("#confirm-action").click();
+  await expect(page.locator("#vocal-takes")).toContainText("Second idea");
+  await expect(page.locator("#vocal-more")).toBeHidden();
+  expect(await page.evaluate(async () => (await new ChordVocals.TakeStore().list(JSON.parse(localStorage.getItem("chordroom.library.v1")).activeId)).length)).toBe(1);
 });
 
 test("edit chords, bar lengths, order, instrument and play count, then undo", async ({ page }) => {
@@ -283,6 +574,123 @@ test("the beginner chord picker shows notes and prevents out-of-key variations",
   await expect(page.locator("#key-warning")).toBeHidden();
 });
 
+test("F-major chords and Bb melody can be edited, played, saved and imported", async ({ page }, testInfo) => {
+  await page.locator("#key-select").selectOption("F");
+  await expect(page.locator("#key-badge")).toHaveText("Key: F major");
+  await expect(page.locator("#key-chords")).toContainText("F \u00b7 Gm \u00b7 Am \u00b7 Bb \u00b7 C \u00b7 Dm \u00b7 Edim");
+  for (const [index, root, name] of [[0, 7, "Gm"], [1, 10, "Bb"], [2, 4, "Edim"], [3, 0, "C7"]]) {
+    await page.locator(".chord-edit").nth(index).click();
+    await expect(page.locator("#root-picker strong")).toHaveText(["F", "Gm", "Am", "Bb", "C", "Dm", "Edim"]);
+    await page.locator(`#root-picker [data-root="${root}"]`).click();
+    if (name === "C7") {
+      await page.locator("#chord-colors summary").click();
+      await expect(page.locator('[data-quality="maj7"]')).toBeDisabled();
+      await page.locator('[data-quality="7"]').click();
+      await expect(page.locator("#preview-chord-notes")).toHaveText("Notes: C + E + G + Bb");
+    }
+    await page.locator("#apply-chord").click();
+    await expect(page.locator(".chord-name").nth(index)).toHaveText(name);
+  }
+  await expect(page.locator("#key-warning")).toBeHidden();
+  await page.locator("#melody-select-all").check();
+  await page.locator("#melody-suggest").click();
+  for (const [bar, count] of [[1, 2], [2, 1], [3, 3], [4, 4]]) {
+    await expect(melodyNote(page, bar, count)).toHaveAttribute("data-midi", "70");
+  }
+  await melodyNote(page, 1, 1).click();
+  await expect(page.locator('[data-melody-note="71"]')).toHaveCount(0);
+  await expect(page.locator('[data-melody-note="70"]')).toHaveText("Bb4");
+  await page.locator('[data-melody-note="82"]').click();
+  await page.locator("#melody-note-apply").click();
+  await page.reload();
+  await expect(page.locator("#key-select")).toHaveValue("F");
+  await expect(melodyNote(page, 1, 1)).toHaveAttribute("data-midi", "82");
+  await page.locator("#play-button").click();
+  await expect(page.locator("#playback-state")).toHaveText("NOW PLAYING");
+  await expect(page.locator("#session-elapsed")).not.toHaveText("0:00", { timeout: 3500 });
+  await page.locator("#stop-button").click();
+  const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#export-button").click()]);
+  const exported = testInfo.outputPath("f-major-song.json");
+  await download.saveAs(exported);
+  const saved = JSON.parse(await fs.readFile(exported, "utf8"));
+  expect(saved.progressions[0].key).toBe("F");
+  expect(saved.progressions[0].chords[0].melody[0][0]).toBe(82);
+  await nameSession(page, "Another song", true);
+  await expect(page.locator("#key-select")).toHaveValue("C");
+  await page.locator("#import-file").setInputFiles(exported);
+  await page.locator("#confirm-action").click();
+  await expect(page.locator("#key-select")).toHaveValue("F");
+  await expect(page.locator(".chord-name")).toHaveText(["Gm", "Bb", "Edim", "C7"]);
+  await expect(melodyNote(page, 1, 1)).toHaveAttribute("data-midi", "82");
+  await expect(page.locator("#error-banner")).toBeHidden();
+});
+
+test("key changes preserve existing chords and visible or hidden melody through Keep, Undo and reload", async ({ page }) => {
+  const song = Music.defaultSession();
+  delete song.progressions[0].key;
+  song.progressions[0].chords[0].melody = [[71, null, null, null, 83, null], [82, null, null, null, null, null]];
+  await seed(page, song);
+  await expect(page.locator("#key-select")).toHaveValue("C");
+  await page.locator("#key-select").selectOption("F");
+  await expect(page.locator("#key-warning")).toContainText("1 saved chord uses notes outside F major");
+  await expect(page.locator("#melody-key-warning")).toContainText("2 saved melody notes are outside F major");
+  await expect(melodyNote(page, 1, 1)).toHaveClass(/out-of-key/);
+  await melodyNote(page, 1, 1).click();
+  await expect(page.locator('[data-melody-note="71"]')).toHaveText("Keep B4");
+  await expect(page.locator('[data-melody-note="71"]')).toBeFocused();
+  await page.locator('[data-melody-note="71"]').click();
+  await page.locator("#melody-note-apply").click();
+  await expect(page.locator("#melody-enabled")).not.toBeChecked();
+  await page.locator("#undo-button").click();
+  await expect(page.locator("#key-select")).toHaveValue("C");
+  await expect(melodyNote(page, 1, 1)).not.toHaveClass(/out-of-key/);
+  await page.locator("#redo-button").click();
+  await expect(page.locator("#key-select")).toHaveValue("F");
+  const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).sessions[0].session, libraryKey);
+  expect(stored.progressions[0].chords).toEqual(song.progressions[0].chords);
+  await setMelodyNote(page, 1, 1, "70");
+  await page.locator("#key-select").selectOption("C");
+  await page.reload();
+  await expect(page.locator("#key-select")).toHaveValue("C");
+  await expect(melodyNote(page, 1, 1)).toHaveAttribute("data-midi", "70");
+  await expect(page.locator("#melody-key-warning")).toContainText("2 saved melody notes are outside C major");
+  await melodyNote(page, 1, 1).click();
+  await expect(page.locator('[data-melody-note="70"]')).toHaveText("Keep Bb4");
+  await expect(page.locator('[data-melody-note="71"]')).toHaveText("B4");
+  await page.keyboard.press("Escape");
+  await expect(melodyNote(page, 1, 1)).toHaveAttribute("data-midi", "70");
+  await expect(page.locator("#error-banner")).toBeHidden();
+});
+
+test("progression keys stay independent while blank additions inherit, copies preserve and presets use C", async ({ page }) => {
+  await page.locator("#key-select").selectOption("F");
+  await page.locator("#add-progression").click();
+  await expect(page.locator("#key-select")).toHaveValue("F");
+  await expect(page.locator(".chord-name")).toHaveText(["F"]);
+  await page.locator("#add-chord").click();
+  await expect(page.locator("#preview-chord-name")).toHaveText("F");
+  await page.keyboard.press("Escape");
+  await setMelodyNote(page, 1, 1, "70");
+  await page.locator("#melody-copy").click();
+  await page.locator("#duplicate-progression").click();
+  await expect(page.locator("#key-select")).toHaveValue("F");
+  await expect(melodyNote(page, 1, 1)).toHaveAttribute("data-midi", "70");
+  await page.locator("#key-select").selectOption("C");
+  await page.locator(".select-progression").nth(1).click();
+  await expect(page.locator("#key-select")).toHaveValue("F");
+  await expect(page.locator("#melody-key-warning")).toBeHidden();
+  await expect(page.locator(".progression-item").nth(1).locator(".chord-key-warning")).toHaveCount(0);
+  await page.getByRole("button", { name: "Add After hours progression", exact: true }).click();
+  await expect(page.locator("#key-select")).toHaveValue("C");
+  await expect(page.locator("#key-warning")).toBeHidden();
+  await page.locator("#melody-paste").click();
+  await expect(melodyNote(page, 1, 1)).toHaveAttribute("data-midi", "70");
+  await expect(page.locator("#melody-key-warning")).toContainText("outside C major");
+  const keys = await page.evaluate((key) =>
+    JSON.parse(localStorage.getItem(key)).sessions[0].session.progressions.map((item) => item.key), libraryKey);
+  expect(keys).toEqual(["F", "F", "C", "C"]);
+});
+
 test("an existing out-of-key chord is preserved, flagged and corrected only on request", async ({ page }) => {
   const session = Music.defaultSession();
   session.progressions[0].chords[0] = Music.chord(0, "minor");
@@ -503,6 +911,75 @@ test("audible playback runs each progression's count in order and stops at the e
   await expect(page.locator("#error-banner")).toBeHidden();
 });
 
+test("editing the second progression starts there and continues to the end without replaying the first", async ({ page }) => {
+  const song = Music.defaultSession();
+  song.tempo = 220;
+  song.meter = "6/8";
+  song.progressions = ["Intro", "Verse", "Ending"].map((name, index) => ({
+    ...Music.progression(), name, repeats: index === 1 ? 2 : 1,
+    chords: [Music.chord([0, 5, 7][index])], lyrics: `${name} words`,
+  }));
+  await seed(page, song);
+  await page.getByRole("button", { name: "Select Verse", exact: true }).click();
+  await page.getByLabel("Bars for chord 1", { exact: true }).selectOption("2");
+  await expect(page.locator("#play-button")).toHaveText("Play from here");
+  await expect(page.locator("#play-button")).toHaveAttribute("title", /Verse/);
+  await page.evaluate(() => {
+    globalThis.scheduledProgressions = [];
+    const schedule = ChordAudio.Transport.prototype.schedule;
+    ChordAudio.Transport.prototype.schedule = function (cursor, ...args) {
+      globalThis.scheduledProgressions.push({ ...cursor });
+      return schedule.call(this, cursor, ...args);
+    };
+  });
+  await page.locator("#play-button").click();
+  await expect(page.locator("#playing-detail")).toHaveText("Verse / Play 1 of 2");
+  await expect(page.locator("#playing-lyrics")).toHaveText("Verse words");
+  await expect(page.locator("#playing-chord")).toHaveText("F");
+  await expect(page.locator(".chord-card.is-playing")).toHaveCount(1);
+  await expect(page.locator("#playback-state")).toHaveText("ONE GOOD SESSION", { timeout: 6000 });
+  const scheduled = await page.evaluate(() => globalThis.scheduledProgressions);
+  expect(scheduled.map((cursor) => cursor.progression)).toEqual([...Array(24).fill(1), ...Array(6).fill(2)]);
+  expect(scheduled[0]).toEqual({ ...Music.firstCursor(), progression: 1 });
+  expect(scheduled[12].repeat).toBe(1);
+  await expect(page.locator(".session-progress")).toHaveAttribute("aria-valuenow", "100");
+  await expect(page.locator("#progression-name")).toHaveValue("Verse");
+  await expect(page.locator("#session-elapsed")).toHaveText("0:02");
+  await page.locator("#play-button").click();
+  await expect(page.locator("#playing-detail")).toHaveText("Verse / Play 1 of 2");
+  await page.locator("#stop-button").click();
+  await expect(page.locator("#session-elapsed")).toHaveText("0:00");
+  await expect(page.locator("#error-banner")).toBeHidden();
+});
+
+test("Resume holds its position after selection changes; explicit beginning and keyboard Play use the right starts", async ({ page }) => {
+  const song = Music.defaultSession();
+  song.progressions = ["First", "Second", "Third"].map((name, index) => ({
+    ...Music.progression(), name, repeats: 1, chords: [Music.chord([0, 5, 7][index])],
+  }));
+  await seed(page, song);
+  await page.getByRole("button", { name: "Select Second", exact: true }).click();
+  await page.locator("#play-button").click();
+  await expect(page.locator("#playing-detail")).toHaveText("Second / Play 1 of 1");
+  await page.locator("#play-button").click();
+  await expect(page.locator("#playback-state")).toHaveText("PAUSED");
+  const position = await page.locator("#playback-time").textContent();
+  await page.getByRole("button", { name: "Select Third", exact: true }).click();
+  await expect(page.locator("#play-button")).toHaveText("Resume");
+  await page.locator("#play-button").click();
+  await expect(page.locator("#playing-detail")).toHaveText("Second / Play 1 of 1");
+  await expect(page.locator("#playback-time")).toHaveText(position);
+  await page.getByRole("button", { name: "Play from beginning", exact: true }).click();
+  await expect(page.locator("#playing-detail")).toHaveText("First / Play 1 of 1");
+  await expect(page.locator("#progression-name")).toHaveValue("Third");
+  await page.locator("#stop-button").click();
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press("Space");
+  await expect(page.locator("#playing-detail")).toHaveText("Third / Play 1 of 1");
+  await page.locator("#stop-button").click();
+  await expect(page.locator("#error-banner")).toBeHidden();
+});
+
 test("guitar plucks stay in tune and lose their bright pick transient as the string decays", async ({ page }) => {
   const plucks = await page.evaluate(async () => {
     const results = [];
@@ -670,7 +1147,7 @@ test("a rejected playback-mode request reports an error instead of pretending so
   await expect(page.locator("#playback-state")).toHaveText("READY WHEN YOU ARE");
 });
 
-test("keyboard shortcuts work without stealing space from text inputs", async ({ page }) => {
+test("keyboard shortcuts work without stealing space from text inputs or disclosures", async ({ page }) => {
   await page.locator("h1").click();
   await page.keyboard.press("Space");
   await expect(page.locator("#playback-state")).toHaveText("NOW PLAYING");
@@ -681,6 +1158,16 @@ test("keyboard shortcuts work without stealing space from text inputs", async ({
   await page.keyboard.type(" idea");
   await expect(page.locator("#progression-name")).toHaveValue("Sunday morning idea");
   await expect(page.locator("#playback-state")).toHaveText("READY WHEN YOU ARE");
+  await page.getByRole("button", { name: "Music", exact: true }).click();
+  await page.locator("#band-panel > summary").focus();
+  await page.keyboard.press("Space");
+  await expect(page.locator("#band-panel")).toHaveAttribute("open", "");
+  await expect(page.locator("#playback-state")).toHaveText("READY WHEN YOU ARE");
+  await page.locator("#play-button").click();
+  await page.locator("#band-panel > summary").focus();
+  await page.keyboard.press("Space");
+  await expect(page.locator("#band-panel")).not.toHaveAttribute("open", "");
+  await expect(page.locator("#playback-state")).toHaveText("NOW PLAYING");
 });
 
 test("session timer counts up, pauses with playback, resumes and resets on Stop", async ({ page }) => {
@@ -727,9 +1214,8 @@ test("full band, melody and lyrics survive saving, file export and import togeth
   await page.getByLabel("Bass level", { exact: true }).press("End");
   await page.getByLabel("Bass level", { exact: true }).press("ArrowLeft");
   await page.locator("#melody-suggest").click();
-  await page.getByLabel("Melody note for count 1", { exact: true }).selectOption("72");
-  await page.locator("#melody-bar").selectOption("1");
-  await page.getByLabel("Melody note for count 2", { exact: true }).selectOption("76");
+  await setMelodyNote(page, 1, 1, "72");
+  await setMelodyNote(page, 2, 2, "76");
   const lyrics = "A little song of my own\nA chorus to remember <not markup>";
   await page.locator("#lyrics").fill(lyrics);
   await page.reload();
@@ -737,9 +1223,8 @@ test("full band, melody and lyrics survive saving, file export and import togeth
   await expect(page.getByLabel("Bass level", { exact: true })).toHaveValue("99");
   await expect(page.locator('[data-part="drums"][data-part-field="pattern"]')).toHaveValue("driving");
   await expect(page.locator("#melody-enabled")).toBeChecked();
-  await expect(page.getByLabel("Melody note for count 1", { exact: true })).toHaveValue("72");
-  await page.locator("#melody-bar").selectOption("1");
-  await expect(page.getByLabel("Melody note for count 2", { exact: true })).toHaveValue("76");
+  await expect(melodyNote(page, 1, 1)).toHaveAttribute("data-midi", "72");
+  await expect(melodyNote(page, 2, 2)).toHaveAttribute("data-midi", "76");
   await expect(page.locator("#lyrics")).toHaveValue(lyrics);
   await page.locator("#play-button").click();
   await expect(page.locator("#playback-state")).toHaveText("NOW PLAYING");
@@ -765,34 +1250,226 @@ test("full band, melody and lyrics survive saving, file export and import togeth
   await page.locator("#confirm-action").click();
   await expect(page.locator('#band-parts input[type="checkbox"]:checked')).toHaveCount(4);
   await expect(page.locator("#lyrics")).toHaveValue(lyrics);
-  await expect(page.getByLabel("Melody note for count 1", { exact: true })).toHaveValue("72");
+  await expect(melodyNote(page, 1, 1)).toHaveAttribute("data-midi", "72");
 });
 
 test("melody stays with reordered chords and preserves notes when bars or meter temporarily shrink", async ({ page }) => {
   await page.getByLabel("Bars for chord 1", { exact: true }).selectOption("2");
   await page.locator("#meter-select").selectOption("6/8");
-  await page.locator("#melody-bar").selectOption("1");
-  await page.getByLabel("Melody note for count 6", { exact: true }).selectOption("79");
+  await setMelodyNote(page, 2, 6, "79");
   await page.locator("#meter-select").selectOption("3/4");
-  await expect(page.locator("[data-melody-step]")).toHaveCount(3);
+  await expect(page.locator("[data-melody-bar]").nth(1).locator("[data-melody-step]")).toHaveCount(3);
   await page.getByLabel("Bars for chord 1", { exact: true }).selectOption("1");
   await page.getByLabel("Bars for chord 1", { exact: true }).selectOption("2");
   await page.locator("#meter-select").selectOption("6/8");
-  await page.locator("#melody-bar").selectOption("1");
-  await expect(page.getByLabel("Melody note for count 6", { exact: true })).toHaveValue("79");
+  await expect(melodyNote(page, 2, 6)).toHaveAttribute("data-midi", "79");
+  await checkMelodyBars(page, [2]);
   await page.getByRole("button", { name: "Move chord 1 right", exact: true }).click();
-  await page.locator("#melody-bar").selectOption("2");
-  await expect(page.getByLabel("Melody note for count 6", { exact: true })).toHaveValue("79");
+  await expect(page.getByLabel("Select melody bar 3", { exact: true })).toBeChecked();
+  await expect(melodyNote(page, 3, 6)).toHaveAttribute("data-midi", "79");
   await page.locator("#melody-clear").click();
-  await expect(page.getByLabel("Melody note for count 6", { exact: true })).toHaveValue("");
+  await expect(melodyNote(page, 3, 6)).toHaveAttribute("data-midi", "");
   await page.locator("#undo-button").click();
-  await expect(page.getByLabel("Melody note for count 6", { exact: true })).toHaveValue("79");
+  await expect(melodyNote(page, 3, 6)).toHaveAttribute("data-midi", "79");
   await page.locator("#duplicate-progression").click();
-  await page.locator("#melody-bar").selectOption("2");
-  await page.getByLabel("Melody note for count 6", { exact: true }).selectOption("81");
+  await setMelodyNote(page, 3, 6, "81");
   await page.getByRole("button", { name: "Select Sunday morning", exact: true }).click();
-  await page.locator("#melody-bar").selectOption("2");
-  await expect(page.getByLabel("Melody note for count 6", { exact: true })).toHaveValue("79");
+  await expect(melodyNote(page, 3, 6)).toHaveAttribute("data-midi", "79");
+});
+
+test("melody sheet shows neighbouring bars and supports direct notes, arrow navigation and cancelling the picker", async ({ page }) => {
+  await page.getByRole("button", { name: "Melody", exact: true }).click();
+  const rows = page.locator("[data-melody-bar]");
+  await expect(rows).toHaveCount(4);
+  for (let index = 0; index < 4; index += 1) {
+    await expect(rows.nth(index)).toContainText(`Bar ${index + 1}`);
+    await expect(rows.nth(index).locator("[data-melody-step]")).toHaveCount(4);
+  }
+  const visible = await rows.evaluateAll((elements) => {
+    const sheet = elements[0].parentElement.getBoundingClientRect();
+    return elements.every((row) => {
+      const box = row.getBoundingClientRect();
+      return box.top >= sheet.top && box.bottom <= sheet.bottom;
+    });
+  });
+  expect(visible).toBe(true);
+  await setMelodyNote(page, 2, 3, "76");
+  await expect(melodyNote(page, 2, 3)).toHaveAttribute("data-midi", "76");
+  await expect(melodyNote(page, 1, 3)).toHaveAttribute("data-midi", "");
+  await expect(melodyNote(page, 2, 3)).toBeFocused();
+  await expect(page.getByLabel("Select melody bar 1", { exact: true })).toBeChecked();
+  await expect(page.getByLabel("Select melody bar 2", { exact: true })).not.toBeChecked();
+  await page.keyboard.press("ArrowDown");
+  await expect(melodyNote(page, 3, 3)).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(melodyNote(page, 3, 4)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#melody-note-title")).toHaveText("Bar 3, count 4");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#melody-note-dialog")).toBeHidden();
+  await expect(melodyNote(page, 3, 4)).toHaveAttribute("data-midi", "");
+  await expect(melodyNote(page, 3, 4)).toBeFocused();
+  await page.locator("#undo-button").click();
+  await expect(melodyNote(page, 2, 3)).toHaveAttribute("data-midi", "");
+});
+
+test("melody copy, paste, clear and chord-tone batches preserve unchecked and hidden notes with one-step Undo", async ({ page }) => {
+  const song = Music.defaultSession();
+  song.progressions[0].chords.forEach((chord) => { chord.melody = [[60, 64, 67, 72, 83, 84]]; });
+  song.progressions[0].chords[0].melody[0] = [72, 74, null, 76, 79, 81];
+  await seed(page, song);
+  await page.locator("#melody-copy").click();
+  await checkMelodyBars(page, [2, 4]);
+  await expect(page.locator("#melody-copy")).toBeDisabled();
+  await expect(page.locator("#melody-selection")).toHaveText("2 of 4 bars checked");
+  await page.locator("#melody-paste").click();
+  for (const bar of [2, 4]) {
+    await expect(melodyNote(page, bar, 1)).toHaveAttribute("data-midi", "72");
+    await expect(melodyNote(page, bar, 3)).toHaveAttribute("data-midi", "");
+  }
+  await expect(page.locator("#melody-enabled")).toBeChecked();
+  await expect(melodyNote(page, 3, 1)).toHaveAttribute("data-midi", "60");
+  await page.locator("#undo-button").click();
+  for (const bar of [2, 4]) await expect(melodyNote(page, bar, 1)).toHaveAttribute("data-midi", "60");
+  await page.locator("#redo-button").click();
+  for (const bar of [2, 4]) await expect(melodyNote(page, bar, 1)).toHaveAttribute("data-midi", "72");
+  await page.locator("#melody-clear").click();
+  for (const bar of [2, 4]) await expect(melodyNote(page, bar, 1)).toHaveAttribute("data-midi", "");
+  await expect(melodyNote(page, 3, 1)).toHaveAttribute("data-midi", "60");
+  await page.locator("#undo-button").click();
+  await page.locator("#meter-select").selectOption("6/8");
+  await expect(page.locator("#melody-paste")).toBeDisabled();
+  await expect(page.locator("#melody-clipboard")).toContainText("Switch to 4/4 to paste");
+  for (const bar of [2, 4]) {
+    await expect(melodyNote(page, bar, 1)).toHaveAttribute("data-midi", "72");
+    await expect(melodyNote(page, bar, 5)).toHaveAttribute("data-midi", "83");
+    await expect(melodyNote(page, bar, 6)).toHaveAttribute("data-midi", "84");
+  }
+  await page.locator("#meter-select").selectOption("4/4");
+  await page.locator("#melody-select-all").check();
+  await page.locator("#melody-suggest").click();
+  for (let index = 0; index < 4; index += 1) {
+    await expect(melodyNote(page, index + 1, 1)).toHaveAttribute("data-midi", String(60 + song.progressions[0].chords[index].root));
+  }
+  await page.locator("#undo-button").click();
+  await expect(melodyNote(page, 3, 1)).toHaveAttribute("data-midi", "60");
+  await expect(melodyNote(page, 4, 1)).toHaveAttribute("data-midi", "72");
+  await page.locator("#meter-select").selectOption("3/4");
+  await checkMelodyBars(page, [2, 4]);
+  await page.locator("#melody-clear").click();
+  await page.locator("#meter-select").selectOption("6/8");
+  await expect(melodyNote(page, 4, 1)).toHaveAttribute("data-midi", "");
+  await expect(melodyNote(page, 4, 4)).toHaveAttribute("data-midi", "76");
+  await expect(melodyNote(page, 4, 6)).toHaveAttribute("data-midi", "84");
+  await page.locator("#undo-button").click();
+  await page.locator("#undo-button").click();
+  await expect(melodyNote(page, 4, 1)).toHaveAttribute("data-midi", "72");
+  await page.locator("#meter-select").selectOption("4/4");
+  await page.reload();
+  await expect(melodyNote(page, 4, 4)).toHaveAttribute("data-midi", "76");
+  await expect(page.locator("#melody-paste")).toBeDisabled();
+  await page.locator("#melody-select-none").click();
+  for (const id of ["melody-copy", "melody-paste", "melody-clear", "melody-suggest"]) {
+    await expect(page.locator(`#${id}`)).toBeDisabled();
+  }
+});
+
+test("melody chord-tone batches flag out-of-key bars and copied notes carry across progressions independently", async ({ page }) => {
+  const song = Music.defaultSession();
+  song.progressions[0].chords[1].root = 1;
+  song.progressions[0].chords[1].quality = "major";
+  song.progressions.push({ ...Music.progression(), name: "Chorus" });
+  await seed(page, song);
+  await page.locator("#melody-select-all").check();
+  await expect(page.locator("#melody-suggest")).toBeDisabled();
+  await expect(page.locator("#melody-action-hint")).toContainText("outside C major");
+  await checkMelodyBars(page, [1]);
+  await expect(page.locator("#melody-suggest")).toBeEnabled();
+  await setMelodyNote(page, 1, 1, "72");
+  await page.locator("#melody-copy").click();
+  await page.getByRole("button", { name: "Select Chorus", exact: true }).click();
+  await page.locator("#melody-paste").click();
+  await expect(melodyNote(page, 1, 1)).toHaveAttribute("data-midi", "72");
+  await setMelodyNote(page, 1, 1, "76");
+  await page.getByRole("button", { name: "Select Sunday morning", exact: true }).click();
+  await expect(melodyNote(page, 1, 1)).toHaveAttribute("data-midi", "72");
+});
+
+test("melody playback follows within the sheet only, preserves selection and yields to manual interaction", async ({ page }) => {
+  const song = Music.defaultSession();
+  song.tempo = 220;
+  song.meter = "6/8";
+  song.continuous = true;
+  song.progressions[0].repeats = 1;
+  song.progressions[0].chords = Array.from({ length: 16 }, () => Music.chord());
+  await seed(page, song);
+  await page.getByRole("button", { name: "Melody", exact: true }).click();
+  await expect(page.locator("#melody-follow")).not.toBeChecked();
+  await page.locator("#melody-settings > summary").click();
+  await page.locator("#melody-follow").check();
+  await page.locator("#play-button").click();
+  await expect(page.locator(".melody-step.is-playing")).toHaveCount(1);
+  const pageScroll = await page.evaluate(() => scrollY);
+  const sheet = page.locator("#melody-sheet");
+  await expect.poll(() => sheet.evaluate((element) => element.scrollTop), { timeout: 8000 }).toBeGreaterThan(0);
+  expect(await page.evaluate(() => scrollY)).toBe(pageScroll);
+  expect(await page.locator(".melody-row.is-playing").evaluate((row) => {
+    const box = row.getBoundingClientRect();
+    const container = row.parentElement.getBoundingClientRect();
+    return box.top >= container.top && box.bottom <= container.bottom;
+  })).toBe(true);
+  await expect(page.getByLabel("Select melody bar 1", { exact: true })).toBeChecked();
+  await expect(page.locator("[data-melody-select]:checked")).toHaveCount(1);
+  await sheet.focus();
+  await expect(page.locator("#melody-follow")).not.toBeChecked();
+  await sheet.evaluate((element) => { element.scrollTop = 0; });
+  const position = await page.locator("#melody-position").textContent();
+  await expect(page.locator("#melody-position")).not.toHaveText(position);
+  expect(await sheet.evaluate((element) => element.scrollTop)).toBe(0);
+  await page.locator("#melody-edit-options > summary").click();
+  await page.locator("#melody-copy").click();
+  await expect(page.locator("#playback-state")).toHaveText("NOW PLAYING");
+  await page.locator("#stop-button").click();
+  await expect(page.locator(".melody-row.is-playing")).toHaveCount(0);
+});
+
+test("a 256-bar melody stays editable on a narrow phone with grouped counts, stable scroll and batch Undo", async ({ page }, testInfo) => {
+  const song = Music.defaultSession();
+  song.meter = "6/8";
+  song.progressions[0].chords = Array.from({ length: 32 }, () => ({ ...Music.chord(), bars: 8 }));
+  await seed(page, song);
+  await page.setViewportSize({ width: 320, height: 900 });
+  await page.getByRole("button", { name: "Melody", exact: true }).click();
+  await expect(page.locator("[data-melody-bar]")).toHaveCount(256);
+  await expect(page.locator("[data-melody-step]")).toHaveCount(1536);
+  const first = page.locator("[data-melody-bar]").first();
+  const groups = await first.locator(".melody-count-group").all();
+  expect(groups.length).toBe(2);
+  expect((await groups[1].boundingBox()).y).toBeGreaterThan((await groups[0].boundingBox()).y);
+  for (const cell of await first.locator("[data-melody-step]").all()) {
+    const box = await cell.boundingBox();
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const cell = melodyNote(page, 200, 6);
+  await cell.scrollIntoViewIfNeeded();
+  const sheet = page.locator("#melody-sheet");
+  const scroll = await sheet.evaluate((element) => element.scrollTop);
+  await setMelodyNote(page, 200, 6, "79");
+  await expect(cell).toBeFocused();
+  expect(Math.abs(await sheet.evaluate((element) => element.scrollTop) - scroll)).toBeLessThanOrEqual(1);
+  await page.locator("#melody-edit-options > summary").click();
+  await page.locator("#melody-select-all").check();
+  await page.locator("#melody-suggest").click();
+  await expect(melodyNote(page, 256, 1)).toHaveAttribute("data-midi", "60");
+  await page.locator("#undo-button").click();
+  await expect(melodyNote(page, 256, 1)).toHaveAttribute("data-midi", "");
+  await expect(cell).toHaveAttribute("data-midi", "79");
+  await sheet.evaluate((element) => { element.scrollTop = 0; });
+  await page.screenshot({ path: testInfo.outputPath("melody-sheet-phone.png"), fullPage: true });
+  await page.reload();
+  await expect(melodyNote(page, 200, 6)).toHaveAttribute("data-midi", "79");
 });
 
 test("lyrics can be written during playback and display with the currently playing progression", async ({ page }) => {
@@ -820,10 +1497,178 @@ test("lyrics can be written during playback and display with the currently playi
   await expect(page.locator("#lyrics")).toHaveValue("Final verse words");
 });
 
+test("auditioning notes is non-destructive and checked phrases loop while saved melody edits continue", async ({ page }) => {
+  await page.locator("#tempo-number").fill("220");
+  await page.locator("#tempo-number").press("Tab");
+  await melodyNote(page, 1, 1).click();
+  await page.locator("#melody-audition-chord").check();
+  await page.locator('[data-melody-note="60"]').click();
+  await expect(page.locator("#melody-audition-status")).toContainText("C4 selected for preview");
+  await page.locator('[data-melody-note="67"]').click();
+  await expect(page.locator("#melody-note-dialog")).toBeVisible();
+  await expect(melodyNote(page, 1, 1)).toHaveAttribute("data-midi", "");
+  await page.keyboard.press("Escape");
+  await expect(melodyNote(page, 1, 1)).toHaveAttribute("data-midi", "");
+  await setMelodyNote(page, 1, 1, "60");
+  await page.locator("#melody-loop").check();
+  await page.locator("#melody-backing").check();
+  await page.locator("#melody-listen").click();
+  await expect(page.locator("#melody-listen-status")).toContainText("loop 1");
+  await expect(page.locator("#playback-state")).toHaveText("READY WHEN YOU ARE");
+  await setMelodyNote(page, 1, 1, "67");
+  await expect(page.locator("#melody-stop")).toBeEnabled();
+  await expect(page.locator("#melody-listen-status")).toContainText("loop 2", { timeout: 5000 });
+  await page.locator("#melody-stop").click();
+  await expect(page.locator(".melody-row.is-previewing")).toHaveCount(0);
+  await page.getByRole("button", { name: "Listen to melody bar 3", exact: true }).click();
+  await expect(page.locator("[data-melody-bar]").nth(2)).toHaveClass(/is-previewing/);
+  await page.locator("#play-beginning").click();
+  await expect(page.locator("#melody-stop")).toBeDisabled();
+  await expect(page.locator("#playback-state")).toHaveText("NOW PLAYING");
+  await page.locator("#stop-button").click();
+});
+
+test("lyric sections reuse backing independently and song notes survive editing, reload and file transfer", async ({ page }, testInfo) => {
+  await page.locator("#lyrics").fill("The original words");
+  await page.locator("#lyric-name").fill("Verse 1");
+  await page.locator("#lyric-name").press("Tab");
+  await expect(page.locator("#lyrics")).toHaveValue("The original words");
+  await page.locator("#song-notes").fill("Try a softer second chorus");
+  await page.locator("#lyric-add").click();
+  await page.locator("#lyric-name").fill("Chorus");
+  await page.locator("#lyric-name").press("Tab");
+  await page.locator("#lyrics").fill("Sing this again\nAnd again");
+  await page.locator("#lyric-copy").click();
+  await page.locator("#lyric-name").fill("Verse 2");
+  await page.locator("#lyric-name").press("Tab");
+  await page.locator("#lyrics").fill("Different words, same backing");
+  await page.locator("#lyric-up").click();
+  await expect(page.locator("#lyric-outline button")).toHaveText(["Verse 1", "Verse 2", "Chorus"]);
+  await page.locator("#play-button").click();
+  await expect(page.locator("#playing-lyrics")).toHaveText("Different words, same backing");
+  await page.locator("#lyric-outline").getByRole("button", { name: "Chorus", exact: true }).click();
+  await expect(page.locator("#playing-lyrics")).toHaveText("Sing this again\nAnd again");
+  await page.locator("#stop-button").click();
+  await page.getByLabel("Bars for chord 1", { exact: true }).selectOption("2");
+  await page.locator("#undo-button").click();
+  await expect(page.locator("#lyrics")).toHaveValue("Sing this again\nAnd again");
+  await page.reload();
+  await expect(page.locator("#lyric-outline button")).toHaveText(["Verse 1", "Verse 2", "Chorus"]);
+  await expect(page.locator("#song-notes")).toHaveValue("Try a softer second chorus");
+  const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#export-button").click()]);
+  const file = testInfo.outputPath("structured-lyrics.json");
+  await download.saveAs(file);
+  await nameSession(page, "Empty song", true);
+  await page.locator("#import-file").setInputFiles(file);
+  await page.locator("#confirm-action").click();
+  await expect(page.locator("#lyric-outline button")).toHaveText(["Verse 1", "Verse 2", "Chorus"]);
+  await expect(page.locator("#song-notes")).toHaveValue("Try a softer second chorus");
+  await page.locator("#lyric-outline").getByRole("button", { name: "Verse 2", exact: true }).click();
+  await expect(page.locator("#lyrics")).toHaveValue("Different words, same backing");
+});
+
+test("vocal takes record a synthetic microphone, survive portable backup, and preserve takes after permission denial", async ({ page }, testInfo) => {
+  await syntheticMicrophone(page);
+  const song = Music.defaultSession();
+  song.tempo = 220;
+  song.progressions[0].chords = [Music.chord()];
+  song.progressions[0].repeats = 1;
+  await seed(page, song);
+  await page.locator("#vocal-record").click();
+  await expect(page.locator("#vocal-status")).toContainText("Take saved", { timeout: 10000 });
+  await expect(page.locator("[data-take-id]")).toHaveCount(1);
+  await page.getByRole("button", { name: "Listen with band", exact: true }).click();
+  await expect(page.locator("#vocal-status")).toContainText("Listening to voice");
+  await page.locator("#vocal-muted").check();
+  await page.locator("#vocal-stop").click();
+  const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#export-button").click()]);
+  const file = testInfo.outputPath("vocal-song.json");
+  await download.saveAs(file);
+  const backup = JSON.parse(await fs.readFile(file, "utf8"));
+  expect(backup.type).toBe("chordroom-backup");
+  expect(backup.takes).toHaveLength(1);
+  expect(backup.takes[0].audio).toMatch(/^data:audio\/wav;base64,/);
+  expect(backup.takes[0].offset).toBeGreaterThan(1);
+  expect(backup.takes[0].duration).toBeGreaterThan(0.5);
+  await page.reload();
+  await expect(page.locator("[data-take-id]")).toHaveCount(1);
+  await nameSession(page, "Without vocals", true);
+  await expect(page.locator("[data-take-id]")).toHaveCount(0);
+  await page.locator("#import-file").setInputFiles(file);
+  await page.locator("#confirm-action").click();
+  await expect(page.locator("[data-take-id]")).toHaveCount(1);
+  await page.getByRole("button", { name: "Listen with band", exact: true }).click();
+  await expect(page.locator("#vocal-status")).toContainText("Listening to voice");
+  await page.locator("#vocal-stop").click();
+  await page.evaluate(() => { navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("Microphone denied", "NotAllowedError"); }; });
+  await page.locator("#vocal-record").click();
+  await expect(page.locator("#error-banner")).toContainText("Microphone denied");
+  await expect(page.locator("#vocal-record")).toBeEnabled();
+  await expect(page.locator("[data-take-id]")).toHaveCount(1);
+});
+
+test("cancelling a pending microphone request returns control immediately and closes late tracks", async ({ page }) => {
+  await page.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = () => new Promise((resolve) => { globalThis.resolveMicrophone = resolve; });
+  });
+  await page.locator("#vocal-record").click();
+  await expect.poll(() => page.evaluate(() => typeof globalThis.resolveMicrophone)).toBe("function");
+  await page.locator("#vocal-stop").click();
+  await expect(page.locator("#vocal-record")).toBeEnabled();
+  await expect(page.locator("#vocal-status")).toContainText("cancelled");
+  await page.evaluate(() => {
+    const context = new AudioContext();
+    const stream = context.createMediaStreamDestination().stream;
+    globalThis.lateTracks = stream.getTracks();
+    globalThis.resolveMicrophone(stream);
+  });
+  await expect.poll(() => page.evaluate(() => globalThis.lateTracks.every((track) => track.readyState === "ended"))).toBe(true);
+  await expect(page.locator("[data-take-id]")).toHaveCount(0);
+});
+
+test("failed vocal storage keeps the take downloadable and retry saves it without losing audio", async ({ page }) => {
+  await syntheticMicrophone(page);
+  const song = Music.defaultSession();
+  song.tempo = 220;
+  song.progressions[0].chords = [Music.chord()];
+  await seed(page, song);
+  await page.evaluate(() => {
+    globalThis.originalTakePut = ChordVocals.TakeStore.prototype.put;
+    ChordVocals.TakeStore.prototype.put = async () => { throw new Error("Recording storage is full"); };
+  });
+  await page.locator("#vocal-record").click();
+  await expect(page.locator("#error-banner")).toContainText("Recording storage is full", { timeout: 10000 });
+  await expect(page.locator("[data-take-id]")).toContainText("Not saved locally");
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download voice", exact: true }).click()]);
+  const bytes = await fs.readFile(await download.path());
+  expect(bytes.subarray(0, 4).toString()).toBe("RIFF");
+  expect(bytes.length).toBeGreaterThan(10000);
+  await page.evaluate(() => { ChordVocals.TakeStore.prototype.put = globalThis.originalTakePut; });
+  await page.getByRole("button", { name: "Retry save", exact: true }).click();
+  await expect(page.locator("[data-take-action='save']")).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator("[data-take-id]")).toHaveCount(1);
+  await page.locator("#tempo-number").fill("120");
+  await page.locator("#tempo-number").press("Tab");
+  await expect(page.getByRole("button", { name: "Listen with band", exact: true })).toBeDisabled();
+});
+
+test("unavailable recording storage requires explicit consent before exporting an arrangement-only backup", async ({ page }) => {
+  await page.locator("#song-notes").fill("Do not lose these notes");
+  await page.evaluate(() => { ChordVocals.TakeStore.prototype.list = async () => { throw new Error("Audio storage unavailable"); }; });
+  await page.locator("#export-button").click();
+  await expect(page.locator("#confirm-description")).toContainText("NO vocal takes");
+  await expect(page.locator("#error-banner")).toContainText("Audio storage unavailable");
+  const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#confirm-action").click()]);
+  const saved = JSON.parse(await fs.readFile(await download.path(), "utf8"));
+  expect(saved.notes).toBe("Do not lose these notes");
+  expect(download.suggestedFilename()).toBe("chordroom-arrangement-only.json");
+});
+
 test("muting every part warns about silence; adding notes enables melody and mix edits stop cleanly", async ({ page }) => {
   await page.locator('[data-part="chords"][data-part-field="enabled"]').uncheck();
   await expect(page.locator("#silent-warning")).toBeVisible();
-  await page.getByLabel("Melody note for count 1", { exact: true }).selectOption("72");
+  await setMelodyNote(page, 1, 1, "72");
   await expect(page.locator("#silent-warning")).toBeHidden();
   await expect(page.locator("#melody-enabled")).toBeChecked();
   await page.locator("#play-button").click();

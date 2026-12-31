@@ -1,11 +1,11 @@
 "use strict";
 
 // Bump this version whenever a cached app asset changes.
-const VERSION = "v2";
+const VERSION = "v8";
 const CACHE_PREFIX = `chordroom:${self.registration.scope}:`;
 const CACHE_NAME = CACHE_PREFIX + VERSION;
 const ASSETS = [
-  "./", "./index.html", "./styles.css", "./music.js", "./audio.js", "./app.js", "./pwa.js",
+  "./", "./index.html", "./styles.css", "./music.js", "./session.js", "./audio.js", "./vocals.js", "./app.js", "./pwa.js",
   "./manifest.webmanifest", "./icons/apple-touch-icon.png", "./icons/icon-192.png", "./icons/icon-512.png",
 ].map((asset) => new URL(asset, self.registration.scope).href);
 

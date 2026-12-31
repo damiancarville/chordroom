@@ -46,6 +46,45 @@ test("all chord qualities produce the right pitch classes on both instruments", 
   }
 });
 
+test("F-major choices include Bb, Gm, Edim and only matching variations and melody pitches", () => {
+  assert.deepEqual(Music.keyChords("F").map((chord) => [Music.chordName(chord), Music.chordTones(chord)]), [
+    ["F", ["F", "A", "C"]], ["Gm", ["G", "Bb", "D"]], ["Am", ["A", "C", "E"]],
+    ["Bb", ["Bb", "D", "F"]], ["C", ["C", "E", "G"]], ["Dm", ["D", "F", "A"]],
+    ["Edim", ["E", "G", "Bb"]],
+  ]);
+  for (const [root, quality] of [[0, "7"], [7, "m7"], [10, "maj7"], [5, "maj7"]]) {
+    assert.equal(Music.inKey(Music.chord(root, quality), "F"), true);
+  }
+  for (const [root, quality] of [[7, "major"], [4, "minor"], [0, "maj7"], [5, "7"]]) {
+    assert.equal(Music.inKey(Music.chord(root, quality), "F"), false);
+  }
+  assert.deepEqual(Music.melodyNotes("F").map(({ midi }) => midi),
+    [60, 62, 64, 65, 67, 69, 70, 72, 74, 76, 77, 79, 81, 82, 84]);
+  assert.deepEqual(Music.melodyNotes("C").filter(({ midi }) => midi % 12 >= 10).map(({ label }) => label), ["B4", "B5"]);
+});
+
+test("legacy keys default to C and F-major songs round-trip without rewriting borrowed or hidden notes", () => {
+  const song = Music.defaultSession();
+  delete song.progressions[0].key;
+  assert.equal(Music.validateSession(song).progressions[0].key, "C");
+  assert.equal(song.progressions[0].key, undefined);
+  song.progressions[0].key = "F";
+  song.progressions[0].chords = [Music.chord(10), Music.chord(7)];
+  song.progressions[0].chords[0].melody = [[70, 82, 71, null, 83, null], [82, null, null, null, null, null]];
+  const restored = Music.validateSession(JSON.parse(JSON.stringify(song)));
+  assert.deepEqual(restored, song);
+  restored.progressions[0].key = "C";
+  const changed = Music.validateSession(restored);
+  assert.deepEqual(changed.progressions[0].chords, song.progressions[0].chords);
+  changed.progressions[0].chords[0].melody[0][0] = 60;
+  assert.equal(song.progressions[0].chords[0].melody[0][0], 70);
+  for (const key of ["G", "F major", "__proto__", null, 5]) {
+    const invalid = structuredClone(song);
+    invalid.progressions[0].key = key;
+    assert.throws(() => Music.validateSession(invalid), /supported progression key/);
+  }
+});
+
 test("a repeat count is total plays, not extra plays, and sections advance in order", () => {
   const session = Music.defaultSession();
   session.progressions = [
@@ -259,5 +298,49 @@ test("session libraries round-trip independent arrangements and reject damaged e
     const invalid = structuredClone(library);
     change(invalid);
     assert.throws(() => Music.validateLibrary(invalid));
+  }
+});
+
+test("phrase previews select only checked bars in song order without mutating hidden notes or band settings", () => {
+  const song = Music.defaultSession();
+  const section = song.progressions[0];
+  section.chords[0].bars = 3;
+  section.chords[0].melody = [[60, null, null, null, 71, null], [64, null, null, null, null, null], [67, null, null, null, null, null]];
+  const original = JSON.stringify(song);
+  const keys = [`${section.chords[1].id}:0`, `${section.chords[0].id}:2`, `${section.chords[0].id}:0`];
+  const phrase = Music.phraseSession(song, section.id, keys, false, true);
+  assert.deepEqual(phrase.progressions[0].chords.map((item) => item.bars), [2, 1]);
+  assert.deepEqual(phrase.progressions[0].chords[0].melody, [section.chords[0].melody[0], section.chords[0].melody[2]]);
+  assert.equal(phrase.progressions[0].repeats, 1);
+  assert.equal(phrase.progressions[0].melody.enabled, true);
+  assert.equal(phrase.continuous, true);
+  assert.ok(Object.values(phrase.progressions[0].band).every((part) => !part.enabled));
+  assert.deepEqual(Music.phraseSession(song, section.id, keys, true).progressions[0].band, section.band);
+  assert.equal(JSON.stringify(song), original);
+  assert.throws(() => Music.phraseSession(song, section.id, ["missing:0"]), /no longer exist/);
+});
+
+test("structured lyrics and song notes preserve legacy words, survive backups and reject invalid sections", () => {
+  const song = Music.defaultSession();
+  song.progressions[0].lyrics = "Legacy verse\nKeep every word";
+  song.notes = "Try a gentler chorus";
+  song.lyricSections = [
+    { id: "verse", name: "Verse 1", text: song.progressions[0].lyrics, progressionIds: [song.progressions[0].id] },
+    { id: "chorus", name: "Chorus", text: "Something new", progressionIds: [song.progressions[0].id, "deleted-progression"] },
+  ];
+  assert.deepEqual(Music.validateSession(JSON.parse(JSON.stringify(song))), song);
+  const restored = Music.validateSession(song);
+  restored.lyricSections[0].progressionIds.push("another");
+  assert.equal(song.lyricSections[0].progressionIds.length, 1);
+  for (const change of [
+    (input) => { input.notes = []; },
+    (input) => { input.lyricSections[0].text = {}; },
+    (input) => { input.lyricSections[0].name = ""; },
+    (input) => { input.lyricSections[1].id = "verse"; },
+    (input) => { input.lyricSections[0].progressionIds = ["bad id"]; },
+  ]) {
+    const invalid = structuredClone(song);
+    change(invalid);
+    assert.throws(() => Music.validateSession(invalid));
   }
 });

@@ -49,6 +49,8 @@ async function openReady(page) {
   await expect(page.locator("#startup-notice")).toBeHidden();
   await expect(page.locator("#offline-status")).toContainText("Ready for offline use");
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await page.locator("#footer-help").click();
+  await page.getByRole("button", { name: "All tools", exact: true }).click();
 }
 
 test("installed app opens at the repository path, saves and plays offline with valid icons", async ({ page, context, request }) => {
@@ -70,11 +72,31 @@ test("installed app opens at the repository path, saves and plays offline with v
   await page.locator("#tempo-number").press("Tab");
   await page.locator("#drum-clear").click();
   await page.getByRole("button", { name: "Kick, count 1 a", exact: true }).click();
+  await page.locator("#key-select").selectOption("F");
+  await page.locator(".melody-step").first().click();
+  await page.locator('[data-melody-note="70"]').click();
+  await page.locator("#melody-note-apply").click();
+  await page.locator("#lyric-name").fill("Offline verse");
+  await page.locator("#lyric-name").press("Tab");
+  await page.locator("#lyrics").fill("Words saved offline");
+  await page.locator("#song-notes").fill("Try this on the train");
   await context.setOffline(true);
   await page.reload();
   await expect(page.locator("#offline-status")).toContainText("Offline - using the downloaded app");
   await expect(page.locator("#tempo-number")).toHaveValue("111");
   await expect(page.getByRole("button", { name: "Kick, count 1 a", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#key-select")).toHaveValue("F");
+  await expect(page.locator("#lyric-name")).toHaveValue("Offline verse");
+  await expect(page.locator("#lyrics")).toHaveValue("Words saved offline");
+  await expect(page.locator("#song-notes")).toHaveValue("Try this on the train");
+  await page.locator("#melody-listen").click();
+  await expect(page.locator("#melody-listen-status")).toContainText("Listening");
+  await page.locator("#melody-stop").click();
+  await expect(page.locator(".melody-step").first()).toHaveAttribute("data-midi", "70");
+  await page.locator("#melody-copy").click();
+  await page.locator("#melody-select-all").check();
+  await page.locator("#melody-paste").click();
+  await expect(page.locator('[data-melody-step="0"][data-midi="70"]')).toHaveCount(4);
   await page.locator("#play-button").click();
   await expect(page.locator("#session-elapsed")).toHaveText("0:01", { timeout: 5000 });
   await page.locator("#stop-button").click();
@@ -87,6 +109,8 @@ test("installed app opens at the repository path, saves and plays offline with v
   const session = JSON.parse(await readFile(await file.path(), "utf8"));
   expect(session.tempo).toBe(111);
   expect(session.progressions[0].band.drums.grid["4/4"].kick[3]).toBe(true);
+  expect(session.progressions[0].key).toBe("F");
+  expect(session.progressions[0].chords[3].melody[0][0]).toBe(70);
   await page.locator("#import-file").setInputFiles({
     name: "offline-song.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(session)),
   });
@@ -95,6 +119,8 @@ test("installed app opens at the repository path, saves and plays offline with v
   await page.goto(new URL("index.html", appUrl).href);
   await expect(page.locator("#startup-notice")).toBeHidden();
   await expect(page.locator("#tempo-number")).toHaveValue("111");
+  await expect(page.locator("#key-select")).toHaveValue("F");
+  await expect(page.locator(".melody-step").first()).toHaveAttribute("data-midi", "70");
   await expect(page.locator("#error-banner")).toBeHidden();
 });
 
@@ -122,6 +148,24 @@ test("an update waits for open songs to close, then activates without deleting s
   expect(await reopened.evaluate(() => caches.keys())).toEqual(expect.arrayContaining(["another-app:keep-me", `chordroom:${appUrl}:v2`]));
 });
 
+test("the focused Words workspace reopens offline with writing preserved and advanced controls collapsed", async ({ page, context }) => {
+  await openReady(page);
+  await page.getByRole("button", { name: "Words", exact: true }).click();
+  await page.locator("#lyrics").fill("Words for the journey");
+  await page.locator("#notes-panel > summary").click();
+  await page.locator("#song-notes").fill("Try a slower chorus");
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator('[data-view="words"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#lyrics")).toHaveValue("Words for the journey");
+  await expect(page.locator("#lyric-copy")).toBeHidden();
+  await expect(page.locator("#vocal-offset")).toBeHidden();
+  await expect(page.locator("#song-notes")).toBeHidden();
+  await page.locator("#notes-panel > summary").click();
+  await expect(page.locator("#song-notes")).toHaveValue("Try a slower chorus");
+  await expect(page.locator("#offline-status")).toContainText("Offline");
+});
+
 test("a failed offline update is reported and leaves the working version intact", async ({ page, context }) => {
   await openReady(page);
   revision = "v3";
@@ -143,13 +187,13 @@ test("phone layout provides readable inputs and touch-sized drum steps without p
   await openReady(page);
   await page.locator("#install-help summary").click();
   await expect(page.locator("#install-help")).toContainText("Add to Home Screen");
-  for (const selector of ["#tap-tempo", "#play-button", "#stop-button", ".drum-step", "#meter-select", "#melody-bar"]) {
+  for (const selector of ["#tap-tempo", "#play-button", "#stop-button", ".drum-step", "#meter-select", "#key-select", ".melody-step", "#melody-listen", "#vocal-record", "#lyric-add"]) {
     const box = await page.locator(selector).first().boundingBox();
     expect(box.height, selector).toBeGreaterThanOrEqual(44);
   }
   const drum = await page.locator(".drum-step").first().boundingBox();
   expect(drum.width).toBeGreaterThanOrEqual(44);
-  for (const selector of ["#meter-select", "#session-picker", "#melody-bar", "#lyrics"]) {
+  for (const selector of ["#meter-select", "#key-select", "#session-picker", "#lyrics", "#lyric-name", "#song-notes"]) {
     expect(await page.locator(selector).evaluate((element) => parseFloat(getComputedStyle(element).fontSize)), selector).toBeGreaterThanOrEqual(16);
   }
   await page.getByRole("button", { name: "Kick, count 4 a", exact: true }).click();

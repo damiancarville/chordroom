@@ -193,11 +193,12 @@
   }
 
   class Transport {
-    constructor({ onBeat = () => {}, onTime = () => {}, onState = () => {}, onError = () => {}, contextFactory, clock = globalThis } = {}) {
+    constructor({ onBeat = () => {}, onTime = () => {}, onState = () => {}, onError = () => {}, contextFactory, audioSessionType = () => "playback", clock = globalThis } = {}) {
       this.onBeat = onBeat;
       this.onTime = onTime;
       this.onState = onState;
       this.onError = onError;
+      this.audioSessionType = audioSessionType;
       this.contextFactory = contextFactory || (() => {
         const AudioContext = globalThis.AudioContext || globalThis.webkitAudioContext;
         if (!AudioContext) throw new Error("Audio is not available in this preview. Your session is still saved.");
@@ -219,9 +220,9 @@
 
     async ready() {
       const audioSession = globalThis.navigator?.audioSession;
-      if (audioSession && audioSession.type !== "playback") {
+      if (audioSession && audioSession.type !== this.audioSessionType()) {
         // Declare music playback before opening/resuming iOS audio, within the user's tap.
-        audioSession.type = "playback";
+        audioSession.type = this.audioSessionType();
       }
       if (!this.context) {
         this.context = this.contextFactory();
@@ -240,7 +241,19 @@
           }
         };
       }
-      if (this.context.state !== "running") await this.context.resume();
+      if (this.context.state !== "running") {
+        let timeout;
+        try {
+          await Promise.race([
+            this.context.resume(),
+            new Promise((resolve, reject) => {
+              timeout = globalThis.setTimeout(() => reject(new Error("Audio took too long to start. Keep the app open and tap Play or Test sound again.")), 8000);
+            }),
+          ]);
+        } finally {
+          globalThis.clearTimeout(timeout);
+        }
+      }
       if (this.context.state !== "running") throw new Error("Audio could not start. Press Play again to enable sound.");
     }
 
@@ -255,26 +268,42 @@
       return this.elapsed + Math.max(0, audibleUntil - this.startedAt);
     }
 
-    async play(input) {
+    async play(input, startProgression = 0, { countIn = false, onStart = () => {} } = {}) {
       const session = Music.validateSession(input);
       const resumeCursor = this.status === "paused" ? this.currentCursor : null;
-      if (this.status !== "paused") this.elapsed = 0;
+      if (this.status !== "paused") {
+        this.elapsed = 0;
+        this.currentCursor = null;
+      }
       this.startedAt = null;
       const generation = ++this.generation;
       ++this.previewGeneration;
       this.changeState("loading");
       try {
+        if (!Number.isInteger(startProgression) || !session.progressions[startProgression]) {
+          throw new Error("Choose an existing progression to start playback.");
+        }
         await this.ready();
         if (generation !== this.generation) return;
         this.clearTimer();
         this.stopVoices();
         this.session = session;
         this.setVolume(session.volume);
-        this.cursor = resumeCursor ? { ...resumeCursor } : Music.firstCursor();
+        this.cursor = resumeCursor ? { ...resumeCursor } : { ...Music.firstCursor(), progression: startProgression };
         this.pending = [];
+        this.nextCycleSession = null;
+        this.scheduledCycle = -1;
         this.endAt = null;
         this.nextTime = this.context.currentTime + 0.06;
+        if (countIn) {
+          const meter = Music.METERS[session.meter];
+          for (let step = 0; step < meter.steps; step += 1) {
+            this.click(this.nextTime + step * Music.stepSeconds(session), step % meter.subdivision === 0, step === 0);
+          }
+          this.nextTime += Music.barSeconds(session);
+        }
         this.startedAt = this.nextTime;
+        onStart(this.nextTime);
         this.forceChord = true;
         this.changeState("playing");
         this.pump();
@@ -312,6 +341,13 @@
         }
         while (this.cursor && this.nextTime < now + 0.12) {
           const cursor = { ...this.cursor };
+          if (cursor.cycle !== this.scheduledCycle) {
+            if (this.nextCycleSession) {
+              this.session = this.nextCycleSession;
+              this.nextCycleSession = null;
+            }
+            this.scheduledCycle = cursor.cycle;
+          }
           const voices = this.schedule(cursor, this.nextTime, this.forceChord);
           this.forceChord = false;
           this.pending.push({ time: this.nextTime, cursor, voices });
@@ -420,6 +456,50 @@
       }
     }
 
+    queueSession(input) {
+      const next = Music.validateSession(input);
+      if (!this.session || next.meter !== this.session.meter ||
+          next.progressions.length !== 1 || this.session.progressions.length !== 1 ||
+          next.progressions[0].chords.length !== this.session.progressions[0].chords.length ||
+          next.progressions[0].chords.some((chord, index) => chord.bars !== this.session.progressions[0].chords[index].bars)) {
+        throw new Error("Restart the phrase after changing its arrangement.");
+      }
+      this.nextCycleSession = next;
+      if (this.status === "playing") {
+        const now = this.context.currentTime;
+        const audible = this.pending.findLast((event) => event.time <= now)?.cursor ?? this.currentCursor;
+        const cycle = audible?.cycle ?? 0;
+        const boundary = this.pending.find((event) => event.time > now && event.cursor.cycle > cycle);
+        if (boundary) {
+          this.pending.filter((event) => event.time >= boundary.time).forEach((event) => {
+            event.voices.forEach((voice) => { voice.stop(now, true); this.voices.delete(voice); });
+          });
+          this.pending = this.pending.filter((event) => event.time < boundary.time);
+          this.cursor = { ...boundary.cursor };
+          this.nextTime = boundary.time;
+          this.scheduledCycle = cycle;
+          this.endAt = null;
+        }
+      }
+    }
+
+    async audition(note, chord, volume) {
+      const request = ++this.previewGeneration;
+      try {
+        await this.ready();
+        if (request !== this.previewGeneration) return false;
+        this.stopVoices();
+        this.setVolume(volume);
+        const time = this.context.currentTime + 0.025;
+        if (chord) Music.notes(chord, "piano").forEach((midi) => this.addNote(midi, "piano", time, 0.75, 0.3));
+        if (note !== null) this.addNote(note, "piano", time, 0.7, 0.8);
+        return true;
+      } catch (error) {
+        if (request === this.previewGeneration) this.onError(error);
+        return false;
+      }
+    }
+
     pause() {
       this.elapsed = this.getElapsedSeconds();
       this.startedAt = null;
@@ -430,6 +510,8 @@
           this.currentCursor = this.pending.shift().cursor;
         }
       }
+      // Pause can arrive before the first audible count at the selected start point.
+      if (!this.currentCursor && this.pending.length) this.currentCursor = { ...this.pending[0].cursor };
       this.clearTimer();
       this.stopVoices();
       this.pending = [];
